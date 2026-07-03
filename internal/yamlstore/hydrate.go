@@ -81,7 +81,14 @@ func hydrateHTTPConfig(n ast.Node, out *model.HTTPConfig) *ParseError {
 			if !ok {
 				return parseErrAt(kv.Value, "$.config.http.timeout", "timeout must be a duration string like \"30s\"")
 			}
-			d, err := time.ParseDuration(strings.TrimSpace(s))
+			trimmed := strings.TrimSpace(s)
+			// Templated timeouts are resolved at env-load time; leave
+			// the snapshot's Timeout zero-valued and defer error
+			// reporting to the engine (or the config-scope lint rule).
+			if strings.Contains(trimmed, "${") {
+				continue
+			}
+			d, err := time.ParseDuration(trimmed)
 			if err != nil {
 				return parseErrAt(kv.Value, "$.config.http.timeout", fmt.Sprintf("timeout: %s", err))
 			}

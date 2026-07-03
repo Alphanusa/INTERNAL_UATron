@@ -135,6 +135,82 @@ func TestParse_MalformedYAML(t *testing.T) {
 	}
 }
 
+func TestLint_ConfigScope_RejectsVarsRef(t *testing.T) {
+	src := `version: "1"
+name: "cfg scope violation"
+config:
+  http:
+    timeout: "${vars.t}"
+  global:
+    base_url:
+      type: text
+      default: "${global.base_url}/leak"
+chains:
+  - name: "one"
+    tests:
+      - id: TC-x
+        name: "x"
+        mode: http
+        http:
+          method: GET
+          url: "/x"
+`
+	doc, err := Parse([]byte(src), "cfg.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	issues := Lint(doc)
+	// Expect one config-scope-ref issue for ${vars.t}. ${global.base_url}
+	// referenced from config.global.*.default is allowed (namespace
+	// `global` is in the whitelist), so it should NOT trigger.
+	var scopeIssues []LintIssue
+	for _, iss := range issues {
+		if iss.Rule == "config-scope-ref" {
+			scopeIssues = append(scopeIssues, iss)
+		}
+	}
+	if len(scopeIssues) != 1 {
+		t.Fatalf("want 1 config-scope-ref issue, got %d: %+v", len(scopeIssues), issues)
+	}
+	if scopeIssues[0].Line == 0 {
+		t.Errorf("issue has no line: %+v", scopeIssues[0])
+	}
+}
+
+func TestLint_ConfigScope_AllowsGlobalOsEnv(t *testing.T) {
+	src := `version: "1"
+name: "cfg scope clean"
+config:
+  http:
+    timeout: "30s"
+  global:
+    api_key:
+      type: password
+      default: "${os.API_KEY}"
+    label:
+      type: text
+      default: "${env.name}"
+chains:
+  - name: "one"
+    tests:
+      - id: TC-x
+        name: "x"
+        mode: http
+        http:
+          method: GET
+          url: "/x"
+`
+	doc, err := Parse([]byte(src), "cfg.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	for _, iss := range Lint(doc) {
+		if iss.Rule == "config-scope-ref" {
+			t.Errorf("unexpected config-scope-ref: %+v", iss)
+		}
+	}
+}
+
 func TestLint_MissingMode(t *testing.T) {
 	src := `version: "1"
 name: "no mode"

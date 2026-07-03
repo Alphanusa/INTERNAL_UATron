@@ -4,6 +4,8 @@ import (
 	"fmt"
 
 	"github.com/goccy/go-yaml/ast"
+
+	"github.com/alphanusa/uatron/internal/templating"
 )
 
 // Lint walks the doc's AST and returns problems the user should see.
@@ -115,6 +117,60 @@ func lintConfig(m *ast.MappingNode, issues *[]LintIssue) {
 		k := keyText(kv.Key)
 		if !knownConfigKeys[k] {
 			addUnknownKey(issues, kv.Key, "$.config", k)
+		}
+	}
+	// Every string value under $.config.* is resolved at env-load time,
+	// before params/vars exist (plan §5). Reject any ${…} token whose
+	// namespace isn't `global`, `os`, or `env`.
+	lintConfigScopeRefs(m, "$.config", issues)
+}
+
+// configScopeAllowed is the whitelist of namespaces permitted inside
+// any string value under $.config.*. Keep it small — anything runtime
+// (params/vars) is dead on arrival at this scope.
+var configScopeAllowed = map[string]bool{
+	"global": true,
+	"os":     true,
+	"env":    true,
+}
+
+// lintConfigScopeRefs walks every string value reachable from `node`
+// (recursing into mappings and sequences) and reports out-of-scope
+// namespaces or malformed tokens.
+func lintConfigScopeRefs(node ast.Node, path string, issues *[]LintIssue) {
+	switch n := node.(type) {
+	case *ast.MappingNode:
+		for _, kv := range n.Values {
+			childPath := path + "." + keyText(kv.Key)
+			lintConfigScopeRefs(kv.Value, childPath, issues)
+		}
+	case *ast.SequenceNode:
+		for i, item := range n.Values {
+			lintConfigScopeRefs(item, fmt.Sprintf("%s[%d]", path, i), issues)
+		}
+	case *ast.StringNode:
+		refs, err := templating.ExtractRefs(n.Value)
+		if err != nil {
+			addIssue(issues, n, LintIssue{
+				Path:     path,
+				Severity: LintError,
+				Rule:     "bad-template",
+				Message:  fmt.Sprintf("template rusak: %s", err.Error()),
+			})
+			return
+		}
+		for _, r := range refs {
+			if !configScopeAllowed[r.Namespace] {
+				addIssue(issues, n, LintIssue{
+					Path:     path,
+					Severity: LintError,
+					Rule:     "config-scope-ref",
+					Message: fmt.Sprintf(
+						"%s hanya boleh reference `${global.…}`, `${os.…}`, atau `${env.name}` (bukan `${%s.%s}`)",
+						path, r.Namespace, r.Key,
+					),
+				})
+			}
 		}
 	}
 }
