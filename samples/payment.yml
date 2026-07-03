@@ -1,0 +1,62 @@
+version: "1"
+name: "Payment Service UAT"
+
+config:
+  http:
+    timeout: 30s
+  global:
+    base_url:
+      type: text
+      default: "https://api-staging.example.com"
+      description: "Base URL API target"
+    admin_password:
+      type: password
+      default: ""
+      sensitive: true
+
+chains:
+  - name: "Auth & profil"
+    tests:
+      - id: TC-001
+        name: "Login sebagai admin"
+        module: "Authentication"
+        description: "Admin bisa login dan menerima JWT."
+        preconditions:
+          - "User admin terdaftar"
+        steps:
+          - "POST /auth/login dengan kredensial"
+        expected: "Response 200, body memuat token."
+        mode: http
+        http:
+          method: POST
+          url: "${global.base_url}/auth/login"
+          headers:
+            Content-Type: "application/json"
+          body:
+            username: "admin"
+            password: "${global.admin_password}"
+        post_script: |
+          vars.token = response.json.token;
+
+  - name: "Setup data & verifikasi"
+    params:
+      order_id:
+        type: text
+        description: "ID order yang mau dites"
+        required: true
+    tests:
+      - id: TC-011
+        name: "Seed produk contoh"
+        module: "Infra"
+        description: "Menambahkan produk untuk diuji."
+        steps:
+          - "./seed product"
+        expected: "Exit 0; product_id di stdout."
+        mode: command
+        command:
+          exec: "./seed"
+          args:
+            - "product"
+          cwd: "./scripts"
+        post_script: |
+          vars.product_id = result.stdout.trim();

@@ -1,1 +1,58 @@
 @import 'tailwindcss';
+
+/* Design tokens ported from docs/prototype/uatron.html. Light theme only for
+   now; the token structure is ready for a future dark override via
+   [data-theme="dark"]. */
+:root {
+  --bg: #ffffff;
+  --ink: #ffffff;
+  --ink-2: #ffffff;
+  --ink-line: #e4e7ec;
+  --surf: #ffffff;
+  --panel: #ffffff;
+  --border: #e4e7ec;
+  --border-2: #eef0f3;
+  --text: #17202b;
+  --dim: #5a636d;
+  --faint: #98a0a8;
+  --on-dark: #17202b;
+  --on-dark-dim: #5a636d;
+  --on-dark-faint: #98a0a8;
+  --accent: #1667d8;
+  --accent-deep: #0e4ca8;
+  --accent-bg: #e7f0fc;
+  --pass: #2e7d46;
+  --pass-bg: #e4f1e8;
+  --fail: #c24632;
+  --fail-bg: #fbe7e2;
+  --run: #b0781c;
+  --run-bg: #f6edd8;
+  --idle: #7a828c;
+  --idle-bg: #eef1f5;
+  --http: #245e80;
+  --http-bg: #e3eef6;
+  --cmd: #5a4785;
+  --cmd-bg: #ece8f4;
+}
+
+html,
+body {
+  height: 100%;
+}
+body {
+  margin: 0;
+  font-family: 'IBM Plex Sans', system-ui, sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-size: 14px;
+  line-height: 1.5;
+  -webkit-font-smoothing: antialiased;
+  overflow: hidden;
+}
+button {
+  font-family: inherit;
+  cursor: pointer;
+  border: none;
+  background: none;
+  color: inherit;
+}
