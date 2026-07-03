@@ -4,16 +4,28 @@
 
   type Mode = 'build' | 'run';
 
-  let mode: Mode = $state('build');
-  let session: SessionState | null = $state(null);
-  let running: Record<string, boolean> = $state({});
-  let errorMsg: string = $state('');
+  let mode = $state<Mode>('build');
+  let session = $state<SessionState | null>(null);
+  let running = $state<Record<string, boolean>>({});
+  let errorMsg = $state<string>('');
+
+  const testCount: number = $derived(
+    session?.spec?.Chains?.reduce((n: number, c) => n + c.Tests.length, 0) ?? 0
+  );
+  const chainCount: number = $derived(session?.spec?.Chains?.length ?? 0);
+  const runCount: number = $derived(Object.keys(session?.actuals ?? {}).length);
+
+  function shortError(e: unknown): string {
+    const raw = e instanceof Error ? e.message : String(e);
+    const first = raw.split('\n', 1)[0].trim();
+    return first.length > 200 ? first.slice(0, 200) + '…' : first;
+  }
 
   onMount(async () => {
     try {
       session = await UATService.LoadSample();
     } catch (e) {
-      errorMsg = String(e);
+      errorMsg = shortError(e);
     }
   });
 
@@ -26,9 +38,19 @@
         session.actuals = { ...session.actuals, [id]: res };
       }
     } catch (e) {
-      errorMsg = String(e);
+      errorMsg = shortError(e);
     } finally {
       running = { ...running, [id]: false };
+    }
+  }
+
+  async function runAll() {
+    if (!session?.spec) return;
+    for (const chain of session.spec.Chains) {
+      for (const t of chain.Tests) {
+        if (t.Mode !== 'http') continue;
+        await runTest(t.ID);
+      }
     }
   }
 
@@ -43,7 +65,7 @@
       else if (v) map[id] = v;
       session.verdicts = map;
     } catch (e) {
-      errorMsg = String(e);
+      errorMsg = shortError(e);
     }
   }
 
@@ -59,120 +81,241 @@
   }
 </script>
 
-<header class="topbar">
-  <div class="brand">
-    <span class="mark"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" /></svg></span>
-    <span class="wm">UA<b>Tron</b></span>
-  </div>
-  <div class="modesw">
-    <button class:on={mode === 'build'} onclick={() => (mode = 'build')}>Build</button>
-    <button class:on={mode === 'run'} onclick={() => (mode = 'run')}>Run</button>
-  </div>
-  <div class="file"><span class="dot"></span>samples/payment.yml</div>
-  <div class="spacer"></div>
-  <div class="env"><span>env</span><b>default</b></div>
-</header>
-
-{#if errorMsg}
-  <div class="banner err">{errorMsg}</div>
-{/if}
-
-{#if !session}
-  <div class="loading">Memuat definisi…</div>
-{:else if mode === 'build'}
-  <main class="body">
-    <div class="pv-eyebrow">User Acceptance Test</div>
-    <div class="pv-title">{session.spec?.Name ?? ''}</div>
-    <div class="pv-meta">
-      <span class="chip">env <b>default</b></span>
-      <span class="chip">{session.spec?.Chains?.reduce((n: number, c) => n + c.Tests.length, 0) ?? 0} test</span>
-      <span class="chip">{session.spec?.Chains?.length ?? 0} chain</span>
+<div class="app">
+  <!-- ================= TOPBAR ================= -->
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark" aria-hidden="true"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" /></svg></span>
+      <span class="wm">UA<b>Tron</b></span>
     </div>
-    {#each session.spec?.Chains ?? [] as chain, ci}
-      <div class="pv-scenario">
-        <div class="pv-scenario-h">
-          <span class="pv-sn">Skenario {ci + 1}</span>
-          <span class="pv-sname">{chain.Name}</span>
-          <span class="rule"></span>
-        </div>
-        {#each chain.Tests as t}
-          <div class="pv-tc">
-            <div class="pv-tc-h">
-              <span class="pv-id">{t.ID}</span>
-              <span class="mode {t.Mode}">{t.Mode}</span>
-              <span class="pv-name">{t.Name}</span>
-              <span class="pv-mod">{t.Module}</span>
-            </div>
-            <div class="pv-desc">{t.Description}</div>
-            {#if t.Steps?.length}
-              <div class="pv-line"><span class="k">Langkah</span><span>{t.Steps.join(' · ')}</span></div>
-            {/if}
-            {#if t.Expected}
-              <div class="pv-line"><span class="k">Diharapkan</span><span>{t.Expected}</span></div>
-            {/if}
+    <div class="modesw" role="tablist" aria-label="Mode">
+      <button
+        role="tab"
+        aria-selected={mode === 'build'}
+        class:on={mode === 'build'}
+        onclick={() => (mode = 'build')}
+      >
+        <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z" /></svg>
+        Build
+      </button>
+      <button
+        role="tab"
+        aria-selected={mode === 'run'}
+        class:on={mode === 'run'}
+        onclick={() => (mode = 'run')}
+      >
+        <svg class="mi" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" /></svg>
+        Run
+      </button>
+    </div>
+    <div class="file"><span class="dot"></span>samples/payment.yml</div>
+    <div class="spacer"></div>
+    <label class="env">
+      env
+      <select aria-label="Environment"><option>default</option></select>
+    </label>
+    {#if mode === 'build'}
+      <div class="hint"><span class="ok"></span>YAML valid · tersimpan</div>
+    {:else}
+      <button class="tbtn primary" onclick={runAll}>
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" /></svg>
+        Jalankan semua
+      </button>
+    {/if}
+  </header>
+
+  {#if errorMsg}
+    <div class="banner err">{errorMsg}</div>
+  {/if}
+
+  <!-- ================= SCREENS ================= -->
+  {#if mode === 'build'}
+    <div class="screen screen-build">
+      <!-- editor pane placeholder for Step 2 -->
+      <section class="pane editor">
+        <div class="panehead dark">
+          <div class="subseg" role="tablist" aria-label="Editor view">
+            <button class="on" role="tab" aria-selected="true">Form</button>
+            <button role="tab" aria-selected="false">Code</button>
           </div>
-        {/each}
-      </div>
-    {/each}
-  </main>
-{:else}
-  <main class="body">
-    <div class="pv-eyebrow">Sesi eksekusi</div>
-    <div class="pv-title">{session.spec?.Name ?? ''}</div>
-    {#each session.spec?.Chains ?? [] as chain, ci}
-      <div class="pv-scenario">
-        <div class="pv-scenario-h">
-          <span class="pv-sn">Skenario {ci + 1}</span>
-          <span class="pv-sname">{chain.Name}</span>
-          <span class="rule"></span>
+          <span class="plabel dim">definisi</span>
         </div>
-        {#each chain.Tests as t}
-          {@const actual = session.actuals[t.ID]}
-          {@const verdict = session.verdicts[t.ID]}
-          <div class="rc v-{verdictLabel(verdict)}">
-            <div class="rc-h">
-              <span class="pv-id">{t.ID}</span>
-              <span class="mode {t.Mode}">{t.Mode}</span>
-              <span class="pv-name">{t.Name}</span>
-              <span class="pv-mod">{t.Module}</span>
-              <button
-                class="runbtn"
-                disabled={running[t.ID] || t.Mode !== 'http'}
-                title={t.Mode !== 'http' ? 'command mode belum didukung di slice ini' : 'Jalankan'}
-                onclick={() => runTest(t.ID)}
-              >
-                {#if running[t.ID]}<span class="spin"></span>{:else}<svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z" /></svg>{/if}
-              </button>
+        <div class="pane-body editor-placeholder">
+          <div class="placeholder">
+            <div class="placeholder-title">Editor</div>
+            <div class="placeholder-desc">Form &amp; Code view masuk di Step 2.</div>
+          </div>
+        </div>
+      </section>
+
+      <div class="gutter gv"></div>
+
+      <!-- preview pane -->
+      <section class="pane preview">
+        <div class="panehead"><span class="plabel">Pratinjau</span></div>
+        <div class="pane-body preview-body">
+          {#if !session}
+            <div class="placeholder">
+              <div class="placeholder-title">Pratinjau</div>
+              <div class="placeholder-desc">Memuat definisi…</div>
             </div>
-            <div class="rc-body">
-              <div class="pv-desc">{t.Description}</div>
-              {#if t.Expected}
-                <div class="pv-line"><span class="k">Diharapkan</span><span>{t.Expected}</span></div>
-              {/if}
-              <div class="actual">
-                <span class="k">Hasil aktual</span>
-                <span class="av" class:done={!!actual} class:running={running[t.ID]}>{summary(actual)}</span>
+          {:else}
+          <div class="pv-eyebrow">User Acceptance Test</div>
+          <div class="pv-title">{session.spec?.Name ?? ''}</div>
+          <div class="pv-meta">
+            <span class="chip">env <b>default</b></span>
+            <span class="chip">{testCount} test</span>
+            <span class="chip">{chainCount} chain</span>
+          </div>
+          {#each session.spec?.Chains ?? [] as chain, ci}
+            <div class="pv-scenario">
+              <div class="pv-scenario-h">
+                <span class="pv-sn">Skenario {ci + 1}</span>
+                <span class="pv-sname">{chain.Name}</span>
+                <span class="rule"></span>
               </div>
-              {#if actual?.http?.body}
-                <details class="body-detail"><summary>Response body</summary><pre>{actual.http.body}</pre></details>
-              {/if}
-              <div class="verdict">
-                <div class="vbtns">
-                  <button class="vbtn vp" class:on={verdict?.value === 'pass'} onclick={() => setVerdict(t.ID, 'pass')}>Pass</button>
-                  <button class="vbtn vf" class:on={verdict?.value === 'failed'} onclick={() => setVerdict(t.ID, 'failed')}>Failed</button>
-                  <button class="vbtn vs" class:on={verdict?.value === 'skip'} onclick={() => setVerdict(t.ID, 'skip')}>Skip</button>
+              {#each chain.Tests as t}
+                <div class="pv-tc">
+                  <div class="pv-tc-h">
+                    <span class="pv-id">{t.ID}</span>
+                    <span class="mode {t.Mode}">{t.Mode}</span>
+                    <span class="pv-name">{t.Name}</span>
+                    <span class="pv-mod">{t.Module}</span>
+                  </div>
+                  <div class="pv-desc">{t.Description}</div>
+                  {#if t.Steps?.length}
+                    <div class="pv-line"><span class="k">Langkah</span><span>{t.Steps.join(' · ')}</span></div>
+                  {/if}
+                  {#if t.Expected}
+                    <div class="pv-line"><span class="k">Diharapkan</span><span>{t.Expected}</span></div>
+                  {/if}
                 </div>
-              </div>
+              {/each}
             </div>
+          {/each}
+          {/if}
+        </div>
+      </section>
+    </div>
+  {:else}
+    <div class="screen screen-run">
+      <div class="run-left">
+        <!-- main run body -->
+        <section class="pane runmain">
+          <div class="runtoolbar">
+            <span class="runsummary"><b>{runCount}</b>/{testCount} dijalankan</span>
+            <div class="spacer"></div>
+            <button class="chainrun" disabled title="Export akan tersedia di slice mendatang">
+              Export (redact)
+            </button>
           </div>
-        {/each}
+          <div class="pane-body runbody">
+            {#if !session}
+              <div class="placeholder">
+                <div class="placeholder-title">Sesi eksekusi</div>
+                <div class="placeholder-desc">Memuat definisi…</div>
+              </div>
+            {:else}
+            {#each session.spec?.Chains ?? [] as chain, ci}
+              <div class="pv-scenario">
+                <div class="pv-scenario-h">
+                  <span class="pv-sn">Skenario {ci + 1}</span>
+                  <span class="pv-sname">{chain.Name}</span>
+                  <span class="rule"></span>
+                </div>
+                {#each chain.Tests as t}
+                  {@const actual = session.actuals[t.ID]}
+                  {@const verdict = session.verdicts[t.ID]}
+                  <div class="rc v-{verdictLabel(verdict)}">
+                    <div class="rc-h">
+                      <span class="pv-id">{t.ID}</span>
+                      <span class="mode {t.Mode}">{t.Mode}</span>
+                      <span class="pv-name">{t.Name}</span>
+                      <span class="pv-mod">{t.Module}</span>
+                      <button
+                        class="runbtn"
+                        disabled={running[t.ID] || t.Mode !== 'http'}
+                        title={t.Mode !== 'http' ? 'command mode belum didukung di slice ini' : 'Jalankan'}
+                        onclick={() => runTest(t.ID)}
+                      >
+                        {#if running[t.ID]}<span class="spin"></span>{:else}<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" /></svg>{/if}
+                      </button>
+                    </div>
+                    <div class="rc-body">
+                      <div class="pv-desc">{t.Description}</div>
+                      {#if t.Expected}
+                        <div class="pv-line"><span class="k">Diharapkan</span><span>{t.Expected}</span></div>
+                      {/if}
+                      <div class="actual">
+                        <span class="k">Hasil aktual</span>
+                        <span class="av" class:done={!!actual} class:running={running[t.ID]}>{summary(actual)}</span>
+                      </div>
+                      {#if actual?.http?.body}
+                        <details class="body-detail"><summary>Response body</summary><pre>{actual.http.body}</pre></details>
+                      {/if}
+                      <div class="verdict">
+                        <div class="vbtns">
+                          <button class="vbtn vp" class:on={verdict?.value === 'pass'} onclick={() => setVerdict(t.ID, 'pass')}>Pass</button>
+                          <button class="vbtn vf" class:on={verdict?.value === 'failed'} onclick={() => setVerdict(t.ID, 'failed')}>Failed</button>
+                          <button class="vbtn vs" class:on={verdict?.value === 'skip'} onclick={() => setVerdict(t.ID, 'skip')}>Skip</button>
+                        </div>
+                      </div>
+                    </div>
+                  </div>
+                {/each}
+              </div>
+            {/each}
+            {/if}
+          </div>
+        </section>
+
+        <div class="gutter gh"></div>
+
+        <!-- log panel placeholder for Step 3 -->
+        <section class="pane runlog">
+          <div class="panehead loghead">
+            <span class="plabel dim">Log</span>
+            <button class="logclear" disabled>Bersihkan</button>
+          </div>
+          <div class="pane-body logbody">
+            <div class="logempty">Log streaming masuk di Step 3.</div>
+          </div>
+        </section>
       </div>
-    {/each}
-  </main>
-{/if}
+
+      <div class="gutter gv"></div>
+
+      <!-- vars inspector placeholder for Step 3 -->
+      <aside class="pane vars">
+        <div class="panehead"><span class="plabel">Variabel</span></div>
+        <div class="pane-body varbody">
+          <div class="placeholder">
+            <div class="placeholder-title">Inspector variabel</div>
+            <div class="placeholder-desc">Global, vars chain, params masuk di Step 3.</div>
+          </div>
+        </div>
+      </aside>
+    </div>
+  {/if}
+
+  <!-- ================= STATUSBAR ================= -->
+  <footer class="statusbar">
+    <span><b>{testCount}</b> test · <b>{runCount}</b> dijalankan</span>
+    <span class="ok">goja siap</span>
+    <span>.uatrun <b>cached</b></span>
+    <span>goccy · sync 2-arah</span>
+  </footer>
+</div>
 
 <style>
-  :global(.topbar) {
+  .app {
+    display: flex;
+    flex-direction: column;
+    height: 100vh;
+  }
+
+  /* ================= TOPBAR ================= */
+  .topbar {
     display: flex;
     align-items: center;
     gap: 16px;
@@ -180,8 +323,10 @@
     height: 52px;
     background: var(--ink);
     color: var(--on-dark);
+    flex-shrink: 0;
     border-bottom: 1px solid var(--border);
     box-shadow: 0 1px 3px rgba(23, 32, 43, 0.04);
+    z-index: 10;
   }
   .brand {
     display: flex;
@@ -222,11 +367,20 @@
     margin-left: 6px;
   }
   .modesw button {
+    display: flex;
+    align-items: center;
+    gap: 7px;
     font-size: 12.5px;
     font-weight: 500;
     color: var(--on-dark-dim);
     padding: 6px 14px;
     border-radius: 6px;
+  }
+  .modesw button :global(.mi) {
+    width: 13px;
+    height: 13px;
+    fill: currentColor;
+    opacity: 0.85;
   }
   .modesw button.on {
     background: var(--accent);
@@ -263,15 +417,59 @@
     border-radius: 7px;
     font-family: 'IBM Plex Mono', monospace;
   }
-  .env b {
+  .env select {
+    background: transparent;
+    border: none;
     color: var(--on-dark);
+    font-family: 'IBM Plex Mono', monospace;
     font-weight: 500;
+    font-size: 12.5px;
+    cursor: pointer;
+    outline: none;
+  }
+  .tbtn {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 500;
+    font-size: 13px;
+    padding: 8px 14px;
+    border-radius: 8px;
+  }
+  .tbtn.primary {
+    background: var(--accent);
+    color: #fff;
+  }
+  .tbtn.primary:hover {
+    background: #2f7ee6;
+  }
+  .tbtn.primary :global(svg) {
+    width: 11px;
+    height: 11px;
+    fill: #fff;
+    margin-left: 1px;
+  }
+  .hint {
+    font-size: 11.5px;
+    color: var(--on-dark-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .hint .ok {
+    width: 6px;
+    height: 6px;
+    border-radius: 50%;
+    background: var(--accent);
   }
 
+  /* ================= BANNERS ================= */
   .banner {
     padding: 8px 14px;
     font-size: 12px;
     font-family: 'IBM Plex Mono', monospace;
+    flex-shrink: 0;
   }
   .banner.err {
     background: var(--fail-bg);
@@ -282,12 +480,151 @@
     padding: 40px;
     color: var(--dim);
     font-style: italic;
+    flex: 1;
   }
 
-  .body {
+  /* ================= SCREEN LAYOUTS ================= */
+  .screen {
+    flex: 1;
+    min-height: 0;
+    display: flex;
+  }
+  .run-left {
+    flex: 1 1 auto;
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+  }
+  .runmain {
+    flex: 1 1 auto;
+    min-height: 0;
+  }
+  .runlog {
+    flex: 0 0 190px;
+    min-height: 64px;
+    background: var(--ink-2);
+  }
+
+  .gutter {
+    flex-shrink: 0;
+    background: var(--border);
+    transition: background 0.12s;
+  }
+  .gutter:hover {
+    background: var(--accent);
+  }
+  .gv {
+    width: 3px;
+    cursor: col-resize;
+  }
+  .gh {
+    height: 3px;
+    cursor: row-resize;
+  }
+
+  .pane {
+    min-height: 0;
+    overflow: hidden;
+    display: flex;
+    flex-direction: column;
+  }
+  .pane-body {
+    flex: 1;
     overflow: auto;
+  }
+  .panehead {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    height: 40px;
+    padding: 0 12px;
+    flex-shrink: 0;
+    border-bottom: 1px solid var(--border);
+    background: var(--bg);
+  }
+  .panehead.dark {
+    background: var(--ink);
+    border-bottom: 1px solid var(--ink-line);
+  }
+  .panehead.dark .plabel {
+    color: var(--on-dark-faint);
+  }
+  .panehead.loghead {
+    background: var(--ink);
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--ink-line);
+  }
+  .plabel {
+    font-size: 10.5px;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    font-weight: 600;
+    color: var(--dim);
+  }
+  .plabel.dim {
+    margin-left: auto;
+  }
+
+  .editor {
+    background: var(--ink-2);
+    flex: 0 0 46%;
+  }
+  .preview {
+    background: var(--bg);
+    flex: 1 1 0;
+    min-width: 0;
+  }
+  .vars {
+    background: var(--panel);
+    flex: 0 0 280px;
+    border-left: 1px solid var(--border);
+  }
+
+  .editor-placeholder {
+    color: var(--on-dark-dim);
+  }
+  .placeholder {
+    padding: 40px 20px;
+    text-align: center;
+  }
+  .placeholder-title {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    margin-bottom: 6px;
+  }
+  .placeholder-desc {
+    font-size: 12.5px;
+    color: var(--dim);
+    font-style: italic;
+  }
+
+  .subseg {
+    display: flex;
+    background: var(--ink-2);
+    border: 1px solid var(--ink-line);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .subseg button {
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--on-dark-dim);
+    padding: 4px 12px;
+    border-radius: 5px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .subseg button.on {
+    background: var(--accent-bg);
+    color: var(--accent-deep);
+  }
+
+  /* ================= PREVIEW ================= */
+  .preview-body {
     padding: 18px 20px 50px;
-    height: calc(100vh - 52px);
   }
   .pv-eyebrow {
     font-size: 10.5px;
@@ -323,7 +660,6 @@
     color: var(--text);
     font-weight: 500;
   }
-
   .pv-scenario {
     margin-top: 22px;
   }
@@ -349,7 +685,6 @@
     height: 1px;
     background: var(--border);
   }
-
   .pv-tc,
   .rc {
     border: 1px solid var(--border);
@@ -400,9 +735,6 @@
     color: var(--faint);
     font-family: 'IBM Plex Mono', monospace;
   }
-  .rc-h .pv-mod {
-    margin-left: auto;
-  }
   .pv-desc {
     font-size: 12.5px;
     color: var(--dim);
@@ -423,7 +755,6 @@
     color: var(--faint);
     padding-top: 2px;
   }
-
   .mode {
     font-family: 'IBM Plex Mono', monospace;
     font-size: 9.5px;
@@ -442,6 +773,31 @@
     color: var(--cmd);
   }
 
+  /* ================= RUN ================= */
+  .runmain {
+    background: var(--bg);
+  }
+  .runtoolbar {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    height: 46px;
+    padding: 0 20px;
+    flex-shrink: 0;
+    background: var(--bg);
+    border-bottom: 1px solid var(--border);
+  }
+  .runsummary {
+    font-size: 12.5px;
+    color: var(--dim);
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .runsummary b {
+    color: var(--text);
+  }
+  .runbody {
+    padding: 18px 20px 50px;
+  }
   .rc-body {
     padding: 11px 14px 13px;
     font-size: 12.5px;
@@ -471,6 +827,26 @@
     fill: var(--accent-deep);
     margin-left: 1px;
   }
+  .chainrun {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--accent-deep);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 4px 10px;
+    background: #fff;
+  }
+  .chainrun:hover:not(:disabled) {
+    border-color: var(--accent);
+    background: var(--accent-bg);
+  }
+  .chainrun:disabled {
+    opacity: 0.4;
+    cursor: not-allowed;
+  }
   .spin {
     display: inline-block;
     width: 10px;
@@ -485,7 +861,6 @@
       transform: rotate(360deg);
     }
   }
-
   .actual {
     margin-top: 10px;
     border-top: 1px dashed var(--border);
@@ -511,7 +886,6 @@
   .av.running {
     color: var(--run);
   }
-
   .body-detail {
     margin-top: 8px;
     font-family: 'IBM Plex Mono', monospace;
@@ -533,7 +907,6 @@
     white-space: pre-wrap;
     word-break: break-all;
   }
-
   .verdict {
     margin-top: 11px;
     border-top: 1px dashed var(--border);
@@ -573,5 +946,59 @@
     background: var(--idle-bg);
     border-color: var(--idle);
     color: var(--idle);
+  }
+
+  /* ================= LOG PLACEHOLDER ================= */
+  .logclear {
+    margin-left: auto;
+    font-size: 11px;
+    color: var(--on-dark-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    border: 1px solid var(--ink-line);
+    border-radius: 5px;
+    padding: 3px 9px;
+    background: transparent;
+  }
+  .logclear:disabled {
+    opacity: 0.6;
+  }
+  .logbody {
+    padding: 8px 12px 16px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    line-height: 1.7;
+    color: var(--on-dark-dim);
+  }
+  .logempty {
+    color: var(--on-dark-faint);
+    font-style: italic;
+  }
+
+  /* ================= STATUSBAR ================= */
+  .statusbar {
+    height: 28px;
+    flex-shrink: 0;
+    background: var(--ink);
+    border-top: 1px solid var(--border);
+    display: flex;
+    align-items: center;
+    padding: 0 14px;
+    color: var(--on-dark-faint);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11px;
+  }
+  .statusbar span {
+    padding: 0 12px;
+    border-right: 1px solid var(--ink-line);
+  }
+  .statusbar span:first-child {
+    padding-left: 0;
+  }
+  .statusbar b {
+    color: var(--on-dark-dim);
+    font-weight: 500;
+  }
+  .statusbar .ok {
+    color: var(--accent);
   }
 </style>
