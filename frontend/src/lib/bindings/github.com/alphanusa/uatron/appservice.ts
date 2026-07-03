@@ -102,3 +102,11 @@ export function Ping(): $CancellablePromise<string> {
 export function LoadYAML(path: string): $CancellablePromise<LoadResult> {
 	return $Call.ByName("main.AppService.LoadYAML", path);
 }
+
+export function WatchYAML(path: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.WatchYAML", path);
+}
+
+export function UnwatchYAML(): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.UnwatchYAML");
+}

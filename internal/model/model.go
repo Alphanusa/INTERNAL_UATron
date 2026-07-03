@@ -6,10 +6,10 @@ package model
 import "time"
 
 type Config struct {
-	Version string       `json:"version"`
-	Name    string       `json:"name"`
-	Config  ConfigBlock  `json:"config"`
-	Chains  []Chain      `json:"chains"`
+	Version string      `json:"version"`
+	Name    string      `json:"name"`
+	Config  ConfigBlock `json:"config"`
+	Chains  []Chain     `json:"chains"`
 }
 
 type ConfigBlock struct {

@@ -10,6 +10,12 @@ import (
 //go:embed all:frontend/dist
 var assets embed.FS
 
+func init() {
+	// Fired whenever the currently-watched uat.yml (or its parent's rename
+	// slot) changes on disk. Payload is the absolute path of the file.
+	application.RegisterEvent[string](EventUATChanged)
+}
+
 func main() {
 	app := application.New(application.Options{
 		Name:        "UATron",

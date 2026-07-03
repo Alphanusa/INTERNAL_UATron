@@ -30,4 +30,67 @@
 	--color-http-bg: #E3EEF6;
 	--color-cmd: #5A4785;
 	--color-cmd-bg: #ECE8F4;
+
+	--color-run: #B0781C;
+	--color-run-bg: #F6EDD8;
+}
+
+/* Component classes — plan CLAUDE.md §Styling: utilities-first, but
+   extract a component with @apply when the same pattern repeats and
+   deserves a name (pill, card, label row). One-offs stay inline. */
+@layer components {
+	.pv-eyebrow {
+		@apply text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--color-accent)];
+	}
+	.pv-title {
+		@apply text-[22px] font-semibold text-[var(--color-ink)] leading-tight;
+	}
+	.pv-meta {
+		@apply mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-[var(--color-dim)];
+	}
+	.pv-chip {
+		@apply rounded-full border border-[var(--color-border)] bg-white px-2 py-0.5 text-[10.5px];
+	}
+	.pv-sn {
+		@apply text-[10.5px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--color-faint)];
+	}
+	.pv-sname {
+		@apply text-[15px] font-semibold text-[var(--color-ink)];
+	}
+	.pv-rule {
+		@apply h-px flex-1 bg-[var(--color-border)] border-0;
+	}
+	.pv-card {
+		@apply rounded-md border border-[var(--color-border)] border-l-[3px] bg-white p-3.5 transition-colors;
+	}
+	.pv-card:hover {
+		border-left-color: var(--color-accent);
+	}
+	.pv-label {
+		@apply text-[10.5px] font-mono font-medium uppercase tracking-[0.12em] text-[var(--color-dim)];
+	}
+	.pv-desc {
+		@apply text-[13px] leading-relaxed text-[var(--color-ink)];
+	}
+	.pv-expected {
+		@apply rounded-sm bg-[var(--color-pass-bg)] px-2 py-1 text-[12.5px] text-[var(--color-ink)] border-l-2 border-[var(--color-pass)];
+	}
+	.pill-mono {
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono;
+	}
+	.pill-http {
+		@apply pill-mono bg-[var(--color-http-bg)] text-[var(--color-http)] uppercase;
+	}
+	.pill-cmd {
+		@apply pill-mono bg-[var(--color-cmd-bg)] text-[var(--color-cmd)] uppercase;
+	}
+	.pill-idle {
+		@apply pill-mono bg-[var(--color-idle-bg)] text-[var(--color-idle)] uppercase;
+	}
+	.pill-param {
+		@apply pill-mono bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)];
+	}
+	.pill-chain-param {
+		@apply pill-mono bg-[var(--color-idle-bg)] text-[var(--color-dim)];
+	}
 }
