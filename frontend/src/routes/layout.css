@@ -1,58 +1,102 @@
 @import 'tailwindcss';
 
-/* Design tokens ported from docs/prototype/uatron.html. Light theme only for
-   now; the token structure is ready for a future dark override via
-   [data-theme="dark"]. */
-:root {
-  --bg: #ffffff;
-  --ink: #ffffff;
-  --ink-2: #ffffff;
-  --ink-line: #e4e7ec;
-  --surf: #ffffff;
-  --panel: #ffffff;
-  --border: #e4e7ec;
-  --border-2: #eef0f3;
-  --text: #17202b;
-  --dim: #5a636d;
-  --faint: #98a0a8;
-  --on-dark: #17202b;
-  --on-dark-dim: #5a636d;
-  --on-dark-faint: #98a0a8;
-  --accent: #1667d8;
-  --accent-deep: #0e4ca8;
-  --accent-bg: #e7f0fc;
-  --pass: #2e7d46;
-  --pass-bg: #e4f1e8;
-  --fail: #c24632;
-  --fail-bg: #fbe7e2;
-  --run: #b0781c;
-  --run-bg: #f6edd8;
-  --idle: #7a828c;
-  --idle-bg: #eef1f5;
-  --http: #245e80;
-  --http-bg: #e3eef6;
-  --cmd: #5a4785;
-  --cmd-bg: #ece8f4;
+/* Design tokens are declared inside @theme so Tailwind emits utility
+   classes for them (bg-accent, text-ink, font-mono, ...). Per plan §11:
+   light theme, blue accent, IBM Plex Sans/Mono. */
+@theme {
+  /* palette */
+  --color-bg: #ffffff;
+  --color-ink: #ffffff;
+  --color-ink-2: #ffffff;
+  --color-ink-line: #e4e7ec;
+  --color-surf: #ffffff;
+  --color-panel: #ffffff;
+  --color-line: #e4e7ec;
+  --color-line-2: #eef0f3;
+  --color-fg: #17202b;
+  --color-dim: #5a636d;
+  --color-faint: #98a0a8;
+  --color-on-dark: #17202b;
+  --color-on-dark-dim: #5a636d;
+  --color-on-dark-faint: #98a0a8;
+  --color-accent: #1667d8;
+  --color-accent-deep: #0e4ca8;
+  --color-accent-bg: #e7f0fc;
+  --color-pass: #2e7d46;
+  --color-pass-bg: #e4f1e8;
+  --color-fail: #c24632;
+  --color-fail-bg: #fbe7e2;
+  --color-run: #b0781c;
+  --color-run-bg: #f6edd8;
+  --color-idle: #7a828c;
+  --color-idle-bg: #eef1f5;
+  --color-http: #245e80;
+  --color-http-bg: #e3eef6;
+  --color-cmd: #5a4785;
+  --color-cmd-bg: #ece8f4;
+  --color-syn-key: #1a5fb4;
+  --color-syn-str: #9a6a1e;
+  --color-syn-com: #8a938f;
+  --color-syn-num: #217f86;
+  --color-syn-var: #b0417f;
+  --color-syn-punc: #8a949c;
+
+  /* fonts */
+  --font-sans: 'IBM Plex Sans', system-ui, sans-serif;
+  --font-mono: 'IBM Plex Mono', 'SFMono-Regular', ui-monospace, monospace;
 }
 
-html,
-body {
-  height: 100%;
+/*
+ * Compatibility bridge — existing custom class rules in +page.svelte reference
+ * var(--accent), var(--ink), etc. This block will be removed once every
+ * component has been extracted and migrated to Tailwind utilities +
+ * @apply. Do NOT add new variables here; declare them in @theme above.
+ */
+:root {
+  --bg: var(--color-bg);
+  --ink: var(--color-ink);
+  --ink-2: var(--color-ink-2);
+  --ink-line: var(--color-ink-line);
+  --surf: var(--color-surf);
+  --panel: var(--color-panel);
+  --border: var(--color-line);
+  --border-2: var(--color-line-2);
+  --text: var(--color-fg);
+  --dim: var(--color-dim);
+  --faint: var(--color-faint);
+  --on-dark: var(--color-on-dark);
+  --on-dark-dim: var(--color-on-dark-dim);
+  --on-dark-faint: var(--color-on-dark-faint);
+  --accent: var(--color-accent);
+  --accent-deep: var(--color-accent-deep);
+  --accent-bg: var(--color-accent-bg);
+  --pass: var(--color-pass);
+  --pass-bg: var(--color-pass-bg);
+  --fail: var(--color-fail);
+  --fail-bg: var(--color-fail-bg);
+  --run: var(--color-run);
+  --run-bg: var(--color-run-bg);
+  --idle: var(--color-idle);
+  --idle-bg: var(--color-idle-bg);
+  --http: var(--color-http);
+  --http-bg: var(--color-http-bg);
+  --cmd: var(--color-cmd);
+  --cmd-bg: var(--color-cmd-bg);
 }
-body {
-  margin: 0;
-  font-family: 'IBM Plex Sans', system-ui, sans-serif;
-  color: var(--text);
-  background: var(--bg);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
-  overflow: hidden;
-}
-button {
-  font-family: inherit;
-  cursor: pointer;
-  border: none;
-  background: none;
-  color: inherit;
+
+@layer base {
+  html,
+  body {
+    height: 100%;
+  }
+  body {
+    @apply m-0 font-sans text-fg bg-bg text-sm leading-relaxed antialiased overflow-hidden;
+  }
+  button {
+    font-family: inherit;
+    cursor: pointer;
+    border: none;
+    background: none;
+    color: inherit;
+  }
 }
