@@ -1,0 +1,159 @@
+# =============================================================
+# UATron — contoh uat.yml
+# Definisi UAT: dokumentasi + bagian mesin.
+#   - TIDAK memuat environment (itu di sisi aplikasi)
+#   - TIDAK memuat assertion (hasil dinilai manusia: Pass/Failed/Skip)
+# Gaya: block style (hindari [..]/{..} inline) supaya komentar aman saat
+# diedit lewat Builder.
+# =============================================================
+
+version: "1"
+name: "Payment Service UAT"
+
+config:
+  http:
+    timeout: 30s                # pengaturan level-app (batas waktu request)
+
+  # global = deklarasi input se-yaml. NILAI dipasok environment aktif (sisi app);
+  # `default` di sini jadi prefill saat sebuah environment baru dibuat.
+  global:
+    base_url:
+      type: text
+      default: "https://api-staging.example.com"
+      description: "Base URL API target"
+    admin_user:
+      type: text
+      default: "admin"
+      description: "Username admin untuk login"
+    admin_password:
+      type: password
+      default: ""
+      sensitive: true           # diisi di UI per environment, tak ditulis di yaml
+      description: "Password admin"
+
+chains:
+  # -----------------------------------------------------------
+  # Chain 1 — Auth & profil. vars mengalir antar-test DI DALAM chain.
+  # -----------------------------------------------------------
+  - name: "Auth & profil"
+
+    vars:                        # deklarasi OPSIONAL — dokumentasi & masking
+      token:
+        description: "JWT hasil login, diisi post_script TC-001"
+        sensitive: true
+
+    tests:
+      - id: TC-001
+        name: "Login sebagai admin"
+        module: "Authentication"
+        description: "Admin bisa login dan menerima JWT."
+        preconditions:
+          - "User admin sudah terdaftar"
+          - "Service auth berjalan"
+        steps:
+          - "Kirim POST /auth/login dengan kredensial admin"
+          - "Sistem mengembalikan token"
+        expected: "Response 200 dan body memuat field token."   # acuan tester menilai
+        mode: http
+        http:
+          method: POST
+          url: "${global.base_url}/auth/login"
+          headers:
+            Content-Type: "application/json"
+          body:
+            username: "${global.admin_user}"
+            password: "${global.admin_password}"
+        post_script: |
+          vars.token = response.json.token;
+          vars.user_id = response.json.user.id;
+
+      - id: TC-002
+        name: "Ambil profil sendiri"
+        module: "Authentication"
+        description: "Endpoint /me mengembalikan profil admin yang login."
+        steps:
+          - "Kirim GET /me dengan bearer token dari TC-001"
+        expected: "Response 200 dan role bernilai admin."
+        mode: http
+        http:
+          method: GET
+          url: "${global.base_url}/me"
+          headers:
+            Authorization: "Bearer ${vars.token}"
+
+  # -----------------------------------------------------------
+  # Chain 2 — Setup data & verifikasi (command DAN http dalam satu chain).
+  # Terisolasi: punya vars sendiri, tidak melihat token chain 1.
+  # -----------------------------------------------------------
+  - name: "Setup data & verifikasi"
+
+    params:                      # input per-chain, diisi user sebelum run chain
+      order_id:
+        type: text
+        description: "ID order yang mau dites"
+        required: true
+
+    tests:
+      - id: TC-010
+        name: "Jalankan migrasi DB"
+        module: "Infra"
+        description: "Skema database dimigrasi ke versi terbaru."
+        preconditions:
+          - "Binary ./migrate tersedia"
+        steps:
+          - "Jalankan ./migrate untuk environment aktif"
+        expected: "Exit 0 dan output memuat 'migrated'."
+        mode: command
+        command:
+          exec: "./migrate"
+          args:
+            - "--env"
+            - "${env.name}"              # nama environment aktif (built-in)
+          cwd: "./scripts"
+          env:
+            DATABASE_URL: "${os.DATABASE_URL}"   # dari environment OS (rahasia)
+
+      - id: TC-011
+        name: "Seed produk contoh"
+        module: "Infra"
+        description: "Menambahkan produk untuk diuji pembayaran."
+        steps:
+          - "Jalankan ./seed product"
+        expected: "Exit 0; product_id tercetak di stdout."
+        mode: command
+        command:
+          exec: "./seed"
+          args:
+            - "product"
+        post_script: |
+          vars.product_id = result.stdout.trim();
+
+      - id: TC-012
+        name: "Buat pembayaran"
+        module: "Payment"
+        description: "Membuat pembayaran untuk produk hasil seed."
+        steps:
+          - "pre_script menyiapkan idempotency key"
+          - "Kirim POST /payments dengan product_id dan nominal"
+        expected: "Response 201 dan status pembayaran bernilai pending."
+        mode: http
+        params:                  # input per-test: punya default, bisa ditimpa dari UI
+          amount:
+            type: number
+            default: 50000
+            description: "Nominal pembayaran (IDR)"
+        pre_script: |
+          // logika di script (bukan di templating): idempotency key
+          vars.idem_key = "pay-" + Date.now();
+        http:
+          method: POST
+          url: "${global.base_url}/payments"
+          headers:
+            Content-Type: "application/json"
+            Idempotency-Key: "${vars.idem_key}"
+          body:
+            product_id: "${vars.product_id}"
+            order_id: "${params.order_id}"
+            amount: "${params.amount}"
+        post_script: |
+          vars.payment_id = response.json.id;

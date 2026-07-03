@@ -1,0 +1,688 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>UATron</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
+<style>
+:root{
+  /* LIGHT (default) — background putih, aksen biru. Switch tema nanti cukup
+     override blok token ini via [data-theme="dark"]. */
+  --bg:#FFFFFF; --ink:#FFFFFF; --ink-2:#FFFFFF; --ink-line:#E4E7EC;
+  --surf:#FFFFFF; --panel:#FFFFFF; --border:#E4E7EC; --border-2:#EEF0F3;
+  --text:#17202B; --dim:#5A636D; --faint:#98A0A8;
+  --on-dark:#17202B; --on-dark-dim:#5A636D; --on-dark-faint:#98A0A8;
+  --accent:#1667D8; --accent-deep:#0E4CA8; --accent-bg:#E7F0FC;
+  --pass:#2E7D46; --pass-bg:#E4F1E8; --fail:#C24632; --fail-bg:#FBE7E2;
+  --run:#B0781C; --run-bg:#F6EDD8; --idle:#7A828C; --idle-bg:#EEF1F5;
+  --http:#245E80; --http-bg:#E3EEF6; --cmd:#5A4785; --cmd-bg:#ECE8F4;
+  --syn-key:#1A5FB4; --syn-str:#9A6A1E; --syn-com:#8A938F; --syn-num:#217F86; --syn-var:#B0417F; --syn-punc:#8A949C;
+}
+*{box-sizing:border-box}
+html,body{height:100%}
+body{margin:0;font-family:"IBM Plex Sans",system-ui,sans-serif;color:var(--text);background:var(--bg);
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;overflow:hidden}
+button{font-family:inherit;cursor:pointer;border:none;background:none;color:inherit}
+input,select,textarea{font-family:inherit;font-size:13px;color:var(--text)}
+button:focus-visible,input:focus-visible,select:focus-visible,[tabindex]:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:4px}
+.app{display:flex;flex-direction:column;height:100vh}
+
+/* topbar */
+.topbar{display:flex;align-items:center;gap:16px;padding:0 14px;height:52px;background:var(--ink);
+  color:var(--on-dark);flex-shrink:0;border-bottom:1px solid var(--border);box-shadow:0 1px 3px rgba(23,32,43,.04);z-index:10}
+.brand{display:flex;align-items:center;gap:9px}
+.mark{width:22px;height:22px;border-radius:6px;background:var(--accent);display:grid;place-items:center;
+  box-shadow:inset 0 0 0 1px rgba(255,255,255,.12)}
+.mark svg{width:11px;height:11px;fill:#fff;margin-left:1px}
+.wm{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:16px;letter-spacing:.02em}
+.wm b{color:var(--accent)}
+.modesw{display:flex;background:var(--ink-2);border:1px solid var(--ink-line);border-radius:9px;padding:3px;gap:3px;margin-left:6px}
+.modesw button{display:flex;align-items:center;gap:7px;font-size:12.5px;font-weight:500;color:var(--on-dark-dim);
+  padding:6px 14px;border-radius:6px}
+.modesw button .mi{width:13px;height:13px;fill:currentColor;opacity:.85}
+.modesw button.on{background:var(--accent);color:#fff}
+.file{display:flex;align-items:center;gap:7px;font-family:"IBM Plex Mono",monospace;font-size:12.5px;
+  color:var(--on-dark-dim);padding-left:16px;border-left:1px solid var(--ink-line)}
+.dot{width:6px;height:6px;border-radius:50%;background:var(--on-dark-faint)}
+.spacer{flex:1}
+.env{display:flex;align-items:center;gap:7px;font-size:12.5px;color:var(--on-dark-dim);background:var(--ink-2);
+  border:1px solid var(--ink-line);padding:5px 11px;border-radius:7px;font-family:"IBM Plex Mono",monospace}
+.env b{color:var(--on-dark);font-weight:500}
+.tbtn{display:flex;align-items:center;gap:8px;font-weight:500;font-size:13px;padding:8px 14px;border-radius:8px}
+.tbtn.primary{background:var(--accent);color:#fff}.tbtn.primary:hover{background:#2f7ee6}
+.tbtn.primary svg{width:11px;height:11px;fill:#fff;margin-left:1px}
+.hint{font-size:11.5px;color:var(--on-dark-faint);font-family:"IBM Plex Mono",monospace;display:flex;align-items:center;gap:6px}
+.hint .ok{width:6px;height:6px;border-radius:50%;background:var(--accent)}
+
+/* screens */
+.screen{flex:1;min-height:0;display:none}
+.screen.on{display:grid}
+#screen-build.on,#screen-run.on{display:flex}
+.run-left{flex:1 1 auto;display:flex;flex-direction:column;min-width:0}
+.runmain{flex:1 1 auto;min-height:0}
+.runlog{flex:0 0 var(--logh,190px);min-height:64px;background:var(--ink-2)}
+.gutter{flex-shrink:0;position:relative;z-index:5;background:var(--border);transition:background .12s}
+.gutter:hover{background:var(--accent)}
+.gv{width:3px;cursor:col-resize}
+.gh{height:3px;cursor:row-resize}
+.loghead{background:var(--ink);border-top:1px solid var(--border);border-bottom:1px solid var(--ink-line)}
+.loghead .plabel{color:var(--on-dark-faint)}
+.logclear{margin-left:auto;font-size:11px;color:var(--on-dark-faint);font-family:"IBM Plex Mono",monospace;border:1px solid var(--ink-line);border-radius:5px;padding:3px 9px}
+.logclear:hover{color:var(--on-dark)}
+.logbody{flex:1;overflow:auto;padding:8px 12px 16px;font-family:"IBM Plex Mono",monospace;font-size:11.5px;line-height:1.7;color:var(--on-dark-dim)}
+.logline{white-space:pre-wrap}
+.logline b{color:var(--on-dark);font-weight:500}
+.logline .lt{color:#A6ADA6;margin-right:8px}
+.logline.dim{color:var(--on-dark-faint)}
+.logline.pass,.logline.pass b{color:#347E4E}
+.logline.accent{color:var(--syn-var)}
+.logempty{color:var(--on-dark-faint);font-style:italic}
+#screen-build{grid-template-columns:minmax(340px,46%) 1fr}
+#screen-run{grid-template-columns:1fr minmax(250px,300px)}
+.pane{min-height:0;overflow:hidden;display:flex;flex-direction:column}
+.panehead{display:flex;align-items:center;gap:10px;height:40px;padding:0 12px;flex-shrink:0}
+.plabel{font-size:10.5px;letter-spacing:.14em;text-transform:uppercase;font-weight:600;color:var(--dim)}
+
+/* editor pane (machine, dark) */
+.editor{background:var(--ink-2);flex:0 0 var(--bw,46%)}
+.editor .panehead{background:var(--ink);border-bottom:1px solid var(--ink-line)}
+.subseg{display:flex;background:var(--ink-2);border:1px solid var(--ink-line);border-radius:7px;padding:2px;gap:2px}
+.subseg button{font-size:11.5px;font-weight:500;color:var(--on-dark-dim);padding:4px 12px;border-radius:5px;font-family:"IBM Plex Mono",monospace}
+.subseg button.on{background:var(--accent-bg);color:var(--accent-deep)}
+.editor .panehead .plabel{color:var(--on-dark-faint);margin-left:auto}
+
+/* code view */
+.code{flex:1;overflow:auto;font-family:"IBM Plex Mono",monospace;font-size:12.5px;line-height:1.7;padding:8px 0 40px}
+.code.hide{display:none}
+.ln{display:flex;white-space:pre}.ln:hover{background:rgba(0,0,0,.035)}
+.lnum{flex-shrink:0;width:40px;text-align:right;padding-right:12px;color:#AEB4AC;user-select:none}
+.src{color:var(--on-dark)}
+.ck{color:var(--syn-key)}.cs{color:var(--syn-str)}.cc{color:var(--syn-com);font-style:italic}
+.cn{color:var(--syn-num)}.cp{color:var(--syn-punc)}.cv{color:var(--syn-var)}
+
+/* form view (dark) */
+.form{flex:1;overflow:auto;padding:14px 16px 40px;display:none}
+.form.on{display:block}
+.formsel{display:flex;align-items:center;gap:8px;margin-bottom:16px}
+.formsel select{background:var(--ink);border:1px solid var(--ink-line);color:var(--on-dark);border-radius:7px;
+  padding:7px 10px;font-family:"IBM Plex Mono",monospace;font-size:12.5px;width:100%}
+.fsec{border:1px solid var(--ink-line);border-radius:10px;padding:13px 14px;margin-bottom:12px;background:var(--ink)}
+.fsec-h{font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--on-dark-faint);font-weight:600;margin-bottom:11px;
+  display:flex;align-items:center;gap:8px}
+.frow{margin-bottom:10px}
+.frow:last-child{margin-bottom:0}
+.frow label{display:block;font-size:10.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--on-dark-faint);margin-bottom:4px}
+.finput{width:100%;background:var(--ink-2);border:1px solid var(--ink-line);border-radius:6px;padding:8px 10px;
+  color:var(--on-dark);font-family:"IBM Plex Mono",monospace;font-size:12.5px}
+.finput::placeholder{color:#A9B0A8}
+textarea.finput{resize:vertical;min-height:52px;line-height:1.6}
+.modetoggle{display:flex;background:var(--ink-2);border:1px solid var(--ink-line);border-radius:7px;padding:2px;gap:2px}
+.modetoggle button{flex:1;font-size:11.5px;font-weight:500;color:var(--on-dark-dim);padding:6px;border-radius:5px;font-family:"IBM Plex Mono",monospace}
+.modetoggle button.on.http{background:var(--http-bg);color:var(--http)}
+.modetoggle button.on.command{background:var(--cmd-bg);color:var(--cmd)}
+.kvrow{display:flex;gap:6px;margin-bottom:6px}
+.kvrow .finput{flex:1}
+.kvrow .del{width:30px;flex-shrink:0;color:var(--on-dark-faint);border:1px solid var(--ink-line);border-radius:6px;font-size:15px}
+.kvrow .del:hover{color:var(--fail);border-color:var(--fail)}
+.addrow{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;color:var(--accent);
+  border:1px dashed var(--ink-line);border-radius:6px;padding:6px 10px;width:100%;justify-content:center;margin-top:2px}
+.addrow:hover{border-color:var(--accent);background:rgba(22,103,216,.08)}
+.addrow span{font-size:14px;line-height:1}
+.mode{font-family:"IBM Plex Mono",monospace;font-size:9.5px;letter-spacing:.05em;text-transform:uppercase;padding:2px 6px;border-radius:4px;font-weight:500}
+.mode.http{background:var(--http-bg);color:var(--http)}.mode.command{background:var(--cmd-bg);color:var(--cmd)}
+.fsec-h .mode{margin-left:auto}
+
+/* preview pane (light) */
+.preview{background:var(--bg);flex:1 1 0;min-width:0}
+.preview .panehead{background:var(--bg);border-bottom:1px solid var(--border)}
+.pvbody{flex:1;overflow:auto;padding:18px 20px 50px}
+.pv-eyebrow{font-size:10.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--accent);font-weight:600}
+.pv-title{font-size:22px;font-weight:600;margin:4px 0 10px;letter-spacing:-.01em}
+.pv-meta{display:flex;flex-wrap:wrap;gap:8px}
+.chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;font-family:"IBM Plex Mono",monospace;
+  background:var(--panel);border:1px solid var(--border);border-radius:6px;padding:4px 9px;color:var(--dim)}
+.chip b{color:var(--text);font-weight:500}
+.pv-scenario{margin-top:22px}
+.pv-scenario-h{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.pv-sn{font-size:10px;letter-spacing:.14em;text-transform:uppercase;color:var(--faint);font-weight:600}
+.pv-sname{font-weight:600;font-size:14.5px}
+.pv-scenario-h .rule{flex:1;height:1px;background:var(--border)}
+.pv-tc{border:1px solid var(--border);border-left:3px solid var(--border);border-radius:8px;background:var(--surf);
+  padding:12px 14px;margin-bottom:9px;transition:border-color .15s;box-shadow:0 1px 2px rgba(23,32,43,.05)}
+.pv-tc.sel{border-left-color:var(--accent);box-shadow:0 0 0 1px var(--accent-bg)}
+.pv-tc-h{display:flex;align-items:center;gap:9px;margin-bottom:6px}
+.pv-id{font-family:"IBM Plex Mono",monospace;font-weight:600;font-size:12.5px}
+.pv-name{font-weight:500;font-size:13.5px}
+.pv-mod{margin-left:auto;font-size:11px;color:var(--faint);font-family:"IBM Plex Mono",monospace}
+.pv-desc{font-size:12.5px;color:var(--dim);margin-bottom:6px}
+.pv-line{font-size:12px;color:var(--dim);display:grid;grid-template-columns:74px 1fr;gap:10px;margin-top:3px}
+.pv-line .k{font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint);padding-top:2px}
+.pv-params{display:flex;flex-wrap:wrap;gap:5px;margin-top:7px}
+.ptag{font-family:"IBM Plex Mono",monospace;font-size:11px;background:var(--accent-bg);color:var(--accent-deep);border-radius:5px;padding:2px 8px}
+
+/* RUN screen */
+.runmain{background:var(--bg)}
+.runtoolbar{display:flex;align-items:center;gap:12px;height:46px;padding:0 20px;flex-shrink:0;background:var(--bg);border-bottom:1px solid var(--border)}
+.runsummary{font-size:12.5px;color:var(--dim);font-family:"IBM Plex Mono",monospace}
+.runsummary b{color:var(--text)}
+.runbody{flex:1;overflow:auto;padding:18px 20px 50px}
+.rc{border:1px solid var(--border);border-radius:9px;background:var(--surf);margin-bottom:10px;overflow:hidden;box-shadow:0 1px 2px rgba(23,32,43,.05)}
+.rc-h{display:flex;align-items:center;gap:10px;padding:11px 14px;border-bottom:1px solid var(--border-2)}
+.pill{display:inline-flex;align-items:center;gap:5px;font-size:10.5px;font-weight:600;letter-spacing:.03em;text-transform:uppercase;
+  padding:3px 9px;border-radius:20px;font-family:"IBM Plex Mono",monospace}
+.pill .pdot{width:5px;height:5px;border-radius:50%;background:currentColor}
+.pill.idle{color:var(--idle);background:var(--idle-bg)}.pill.run{color:var(--run);background:var(--run-bg)}
+.pill.pass{color:var(--pass);background:var(--pass-bg)}.pill.fail{color:var(--fail);background:var(--fail-bg)}
+.runbtn{width:28px;height:28px;border-radius:7px;border:1px solid var(--border);display:grid;place-items:center;background:#fff;transition:.15s}
+.runbtn:hover{border-color:var(--accent);background:var(--accent-bg)}
+.runbtn svg{width:9px;height:9px;fill:var(--accent-deep);margin-left:1px}
+.rc-body{padding:11px 14px 13px;font-size:12.5px}
+.actual{margin-top:10px;border-top:1px dashed var(--border);padding-top:9px;display:grid;grid-template-columns:74px 1fr;gap:10px}
+.actual .k{font-size:9.5px;letter-spacing:.06em;text-transform:uppercase;color:var(--faint)}
+.actual .av{font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--faint)}
+.actual .av.done{color:var(--text)}.actual .av.running{color:var(--run)}
+.spin{display:inline-block;width:10px;height:10px;border:1.5px solid var(--run);border-top-color:transparent;border-radius:50%;vertical-align:-1px;margin-right:6px}
+@media(prefers-reduced-motion:no-preference){.spin{animation:sp .7s linear infinite}}
+@keyframes sp{to{transform:rotate(360deg)}}
+.chainrun{display:flex;align-items:center;gap:6px;font-size:11.5px;font-weight:500;color:var(--accent-deep);
+  border:1px solid var(--border);border-radius:6px;padding:4px 10px;background:#fff}
+.chainrun:hover{border-color:var(--accent);background:var(--accent-bg)}
+.chainrun svg{width:8px;height:8px;fill:var(--accent-deep)}
+
+/* vars */
+.vars{background:var(--panel);flex:0 0 var(--varsw,280px)}
+.vars .panehead{background:var(--panel);border-bottom:1px solid var(--border)}
+.varbody{flex:1;overflow:auto;padding:6px 12px 30px}
+.vgroup{margin-top:14px}
+.vgroup-h{display:flex;align-items:center;gap:6px;font-size:10px;letter-spacing:.1em;text-transform:uppercase;color:var(--faint);font-weight:600;margin-bottom:7px}
+.vgroup-h .scope{margin-left:auto;font-family:"IBM Plex Mono",monospace;letter-spacing:0;text-transform:none;font-size:10px;color:var(--accent-deep);background:var(--accent-bg);padding:1px 6px;border-radius:4px}
+.vgroup-h .scope.lock{color:var(--dim);background:var(--idle-bg)}
+.vrow{display:flex;align-items:baseline;gap:8px;padding:5px 0;border-bottom:1px solid var(--border-2)}
+.vrow:last-child{border-bottom:none}
+.vkey{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--dim);flex-shrink:0;min-width:72px}
+.vval{font-family:"IBM Plex Mono",monospace;font-size:11.5px;color:var(--text);word-break:break-all;flex:1}
+.vval.locked{color:var(--dim)}
+.vdesc{font-size:10.5px;color:var(--faint);line-height:1.3;margin-top:1px}
+.reveal{flex-shrink:0;font-size:10px;color:var(--accent-deep);border:1px solid var(--border);border-radius:4px;padding:1px 6px;background:#fff}
+.reveal:hover{border-color:var(--accent)}
+.vempty{font-size:11.5px;color:var(--faint);font-style:italic;padding:8px 0}
+.vrow.fresh{animation:pop .5s ease}
+@keyframes pop{0%{background:var(--accent-bg)}100%{background:transparent}}
+
+/* chain params */
+.cparams{border:1px solid var(--border);border-radius:9px;background:var(--panel);padding:12px 14px;margin-bottom:11px}
+.cparams-h{display:flex;align-items:center;gap:8px;font-size:10px;letter-spacing:.12em;text-transform:uppercase;color:var(--dim);font-weight:600;margin-bottom:11px}
+.cparams-h .lockp{margin-left:auto;font-family:"IBM Plex Mono",monospace;font-size:10px;letter-spacing:0;text-transform:none;color:var(--faint)}
+.cpgrid{display:grid;grid-template-columns:repeat(auto-fill,minmax(180px,1fr));gap:11px}
+.cpfield label{display:block;font-size:10.5px;letter-spacing:.02em;color:var(--dim);margin-bottom:4px;display:flex;align-items:center}
+.cpfield .req{color:var(--fail);margin-left:2px}
+.cptype{font-family:"IBM Plex Mono",monospace;font-size:8.5px;color:var(--faint);margin-left:auto;text-transform:uppercase;letter-spacing:.04em}
+.cpin{width:100%;background:#fff;border:1px solid var(--border);border-radius:6px;padding:7px 9px;font-family:"IBM Plex Mono",monospace;font-size:12px;color:var(--text)}
+.cpin:focus{outline:2px solid var(--accent);outline-offset:1px}
+.cpdesc{font-size:10px;color:var(--faint);margin-top:3px}
+.pwwrap{display:flex;gap:6px}.pwwrap .cpin{flex:1}
+.pwtoggle{flex-shrink:0;font-size:10px;color:var(--accent-deep);border:1px solid var(--border);border-radius:6px;padding:0 9px;background:#fff}
+.pwtoggle:hover{border-color:var(--accent)}
+.boolrow{display:flex;align-items:center;gap:10px;padding:5px 0}
+.boolrow span{font-size:12px;color:var(--dim)}
+.toggle{width:38px;height:22px;border-radius:20px;background:var(--border);position:relative;transition:.15s;flex-shrink:0}
+.toggle.on{background:var(--accent)}
+.toggle::after{content:"";position:absolute;top:2px;left:2px;width:18px;height:18px;border-radius:50%;background:#fff;transition:.15s;box-shadow:0 1px 2px rgba(0,0,0,.2)}
+.toggle.on::after{transform:translateX(16px)}
+
+/* progress + verdict */
+.pblock{margin:2px 0 14px}
+.pbar{display:flex;height:7px;border-radius:20px;overflow:hidden;background:var(--border-2)}
+.pseg{transition:flex .3s}
+.pseg.pp{background:var(--pass)}.pseg.pf{background:var(--fail)}.pseg.ps{background:var(--idle)}.pseg.pe{background:transparent}
+.plabel{font-size:10.5px;color:var(--faint);font-family:"IBM Plex Mono",monospace;margin-top:5px}
+.verdict{margin-top:11px;border-top:1px dashed var(--border);padding-top:10px;display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.vbtns{display:flex;gap:6px}
+.vbtn{font-size:11.5px;font-weight:500;border:1px solid var(--border);border-radius:7px;padding:5px 13px;background:#fff;color:var(--dim)}
+.vbtn:hover{border-color:var(--dim)}
+.vbtn.vp.on{background:var(--pass-bg);border-color:var(--pass);color:var(--pass)}
+.vbtn.vf.on{background:var(--fail-bg);border-color:var(--fail);color:var(--fail)}
+.vbtn.vs.on{background:var(--idle-bg);border-color:var(--idle);color:var(--idle)}
+.vnote{flex:1;min-width:150px;background:#fff;border:1px solid var(--border);border-radius:7px;padding:6px 10px;font-size:12px}
+.rc.v-pass{border-left:3px solid var(--pass)}
+.rc.v-failed{border-left:3px solid var(--fail)}
+.rc.v-skip{border-left:3px solid var(--idle)}
+.env select{background:transparent;border:none;color:var(--on-dark);font-family:"IBM Plex Mono",monospace;font-weight:500;font-size:12.5px;cursor:pointer;outline:none}
+
+/* status strip */
+.statusbar{height:28px;flex-shrink:0;background:var(--ink);border-top:1px solid var(--border);display:flex;align-items:center;
+  padding:0 14px;color:var(--on-dark-faint);font-family:"IBM Plex Mono",monospace;font-size:11px}
+.statusbar span{padding:0 12px;border-right:1px solid var(--ink-line)}
+.statusbar span:first-child{padding-left:0}
+.statusbar b{color:var(--on-dark-dim);font-weight:500}.statusbar .ok{color:var(--accent)}
+
+@media(max-width:1000px){
+  #screen-build,#screen-run{grid-template-columns:1fr;grid-template-rows:auto auto;overflow:auto}
+  .pane{overflow:visible}.code,.form{max-height:320px}
+}
+</style>
+</head>
+<body>
+<div class="app">
+
+  <header class="topbar">
+    <div class="brand">
+      <span class="mark"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></span>
+      <span class="wm">UA<b>Tron</b></span>
+    </div>
+    <div class="modesw">
+      <button class="on" id="mBuild"><svg class="mi" viewBox="0 0 24 24"><path d="M3 3h8v8H3zM13 3h8v8h-8zM3 13h8v8H3zM13 13h8v8h-8z"/></svg>Build</button>
+      <button id="mRun"><svg class="mi" viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>Run</button>
+    </div>
+    <div class="file"><span class="dot"></span>payment/uat.yml</div>
+    <div class="spacer"></div>
+    <label class="env">env <select id="envsel"><option>default</option><option>prod</option></select></label>
+    <div id="ctxBuild"><span class="hint"><span class="ok"></span>YAML valid · tersimpan</span></div>
+    <button class="tbtn primary" id="ctxRun" style="display:none"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>Jalankan semua</button>
+  </header>
+
+  <!-- ================= BUILD ================= -->
+  <div class="screen on" id="screen-build">
+    <section class="pane editor">
+      <div class="panehead">
+        <div class="subseg">
+          <button id="tabForm" class="on">Form</button>
+          <button id="tabCode">Code</button>
+        </div>
+        <span class="plabel">definisi</span>
+      </div>
+      <div class="code hide" id="code"></div>
+      <div class="form on" id="form"></div>
+    </section>
+    <div class="gutter gv" data-rz="bw"></div>
+    <section class="pane preview">
+      <div class="panehead"><span class="plabel">Pratinjau</span></div>
+      <div class="pvbody" id="pvbody"></div>
+    </section>
+  </div>
+
+  <!-- ================= RUN ================= -->
+  <div class="screen" id="screen-run">
+    <div class="run-left">
+      <section class="pane runmain">
+        <div class="runtoolbar">
+          <span class="runsummary" id="runsummary"><b>0</b>/5 dijalankan</span>
+          <div class="spacer"></div>
+          <button class="chainrun" id="exportBtn">Export (redact)</button>
+        </div>
+        <div class="runbody" id="runbody"></div>
+      </section>
+      <div class="gutter gh" data-rz="logh"></div>
+      <section class="pane runlog">
+        <div class="panehead loghead"><span class="plabel">Log</span><button class="logclear" id="logclear">Bersihkan</button></div>
+        <div class="logbody" id="logbody"><div class="logempty">Belum ada aktivitas. Jalankan test untuk melihat log.</div></div>
+      </section>
+    </div>
+    <div class="gutter gv" data-rz="varsw"></div>
+    <aside class="pane vars">
+      <div class="panehead"><span class="plabel">Variabel</span></div>
+      <div class="varbody" id="varbody"></div>
+    </aside>
+  </div>
+
+  <footer class="statusbar">
+    <span><b id="stCount">5</b> test · <b id="stRun">0</b> dijalankan</span>
+    <span class="ok">goja siap</span>
+    <span>.uatrun <b>cached</b></span>
+    <span>goccy · sync 2-arah</span>
+  </footer>
+</div>
+
+<script type="text/plain" id="ymlsrc">
+version: "1"
+name: "Payment Service UAT"
+
+config:
+  http:
+    timeout: 30s
+  global:
+    base_url:
+      default: "https://api-staging.example.com"
+      description: "Base URL API target"
+    admin_user:
+      default: "admin"
+    admin_password:
+      default: ""
+      sensitive: true
+
+chains:
+  - name: "Auth & profil"
+    vars:
+      token:
+        sensitive: true
+    tests:
+      - id: TC-001
+        name: "Login sebagai admin"
+        mode: http
+        http:
+          method: POST
+          url: "${global.base_url}/auth/login"
+          headers:
+            Content-Type: "application/json"
+          body:
+            username: "${global.admin_user}"
+            password: "${global.admin_password}"
+        assert:
+          status: 200
+        post_script: |
+          vars.token = response.json.token;
+</script>
+
+<script>
+const $=(s,r=document)=>r.querySelector(s);
+const el=(t,c,h)=>{const e=document.createElement(t);if(c)e.className=c;if(h!=null)e.innerHTML=h;return e;};
+const sleep=ms=>new Promise(r=>setTimeout(r,ms));
+const escv=s=>String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');
+
+const model={
+  name:"Payment Service UAT",
+  global:[
+    {k:"base_url",v:"https://api-staging.example.com",desc:"Base URL API target"},
+    {k:"admin_user",v:"admin"},
+    {k:"admin_password",v:"s3cr3t-staging",sensitive:true},
+  ],
+  chains:[
+    {name:"Auth & profil",cparams:[
+      {k:"role",type:"select",options:["admin","viewer"],v:"admin",desc:"Peran user yang login"},
+      {k:"verbose",type:"boolean",v:false,desc:"Aktifkan log verbose"},
+    ],tests:[
+      {id:"TC-001",name:"Login sebagai admin",module:"Authentication",mode:"http",
+       desc:"Admin bisa login dan menerima JWT.",
+       pre:["User admin terdaftar","Service auth berjalan"],
+       steps:["POST /auth/login dengan kredensial","Sistem mengembalikan token"],
+       expect:"Response 200, body memuat token.",params:[],
+       http:{method:"POST",url:"${global.base_url}/auth/login",headers:[{k:"Content-Type",v:"application/json"}],asserts:[{k:"status",v:"200"}]},
+       post:"vars.token = response.json.token;",
+       actual:"200 · token diterima (eyJhbGc…)",sets:{token:{v:"eyJhbGciOiJ…",sensitive:true},user_id:{v:"4021"}}},
+      {id:"TC-002",name:"Ambil profil sendiri",module:"Authentication",mode:"http",
+       desc:"Endpoint /me mengembalikan profil admin.",
+       pre:["Token TC-001 tersedia"],steps:["GET /me dengan bearer token"],
+       expect:"Response 200, role=admin.",params:[],
+       http:{method:"GET",url:"${global.base_url}/me",headers:[{k:"Authorization",v:"Bearer ${vars.token}"}],asserts:[{k:"status",v:"200"}]},
+       post:"",actual:"200 · role=admin, id=4021",sets:{}},
+    ]},
+    {name:"Setup data & verifikasi",cparams:[
+      {k:"order_id",type:"text",v:"ORD-1042",desc:"ID order yang mau dites",required:true},
+      {k:"db_password",type:"password",v:"pg-staging-99",desc:"Password DB staging",sensitive:true},
+      {k:"currency",type:"select",options:["IDR","USD"],v:"IDR",desc:"Mata uang pembayaran"},
+      {k:"dry_run",type:"boolean",v:false,desc:"Jangan commit perubahan"},
+    ],tests:[
+      {id:"TC-010",name:"Jalankan migrasi DB",module:"Infra",mode:"command",
+       desc:"Skema database dimigrasi ke versi terbaru.",
+       pre:["Binary ./migrate tersedia"],steps:["./migrate --env staging"],
+       expect:"Exit 0, output memuat 'migrated'.",params:[],
+       command:{exec:"./migrate",args:["--env","${global.env_name}"],cwd:"./scripts",env:[{k:"DATABASE_URL",v:"${os.DATABASE_URL}"}],asserts:[{k:"exit_code",v:"0"}]},
+       post:"",actual:"exit 0 · '3 files migrated'",sets:{}},
+      {id:"TC-011",name:"Seed produk contoh",module:"Infra",mode:"command",
+       desc:"Menambahkan produk untuk diuji pembayaran.",
+       pre:["Migrasi TC-010 dijalankan"],steps:["./seed product"],
+       expect:"Exit 0; product_id di stdout.",params:[],
+       command:{exec:"./seed",args:["product"],cwd:"",env:[],asserts:[{k:"exit_code",v:"0"}]},
+       post:"vars.product_id = result.stdout.trim();",actual:"exit 0 · product_id=PRD-88",sets:{product_id:{v:"PRD-88"}}},
+      {id:"TC-012",name:"Buat pembayaran",module:"Payment",mode:"http",
+       desc:"Membuat pembayaran untuk produk hasil seed.",
+       pre:["product_id dari TC-011"],steps:["pre_script siapkan idempotency key","POST /payments"],
+       expect:"Response 201, status=pending.",
+       params:[{k:"amount",type:"number",v:"50000",desc:"Nominal (IDR)"},{k:"currency",type:"select",options:["IDR","USD"],v:"IDR",desc:"Mata uang"}],
+       http:{method:"POST",url:"${global.base_url}/payments",headers:[{k:"Content-Type",v:"application/json"}],asserts:[{k:"status",v:"201"}]},
+       post:"vars.payment_id = response.json.id;",actual:"201 · status=pending, id=PAY-5f2",sets:{payment_id:{v:"PAY-5f2"}}},
+    ]},
+  ]
+};
+
+let sel={ci:0,ti:0};
+let liveVars={},liveScope="—",runCount=0;
+const statusOf={};
+let verdictOf={},noteOf={};
+model.chains.forEach(c=>c.tests.forEach(t=>statusOf[t.id]='idle'));
+
+/* ---- YAML highlight ---- */
+function hlVal(v){let s=escv(v);
+  s=s.replace(/\$\{[^}]+\}/g,x=>'\u0001'+x+'\u0002').replace(/"[^"]*"/g,x=>'\u0003'+x+'\u0004')
+     .replace(/\b(true|false|\d+[a-z]?)\b/g,x=>'\u0005'+x+'\u0006');
+  return s.replace(/\u0001([^\u0002]*)\u0002/g,'<span class="cv">$1</span>')
+          .replace(/\u0003([^\u0004]*)\u0004/g,'<span class="cs">$1</span>')
+          .replace(/\u0005([^\u0006]*)\u0006/g,'<span class="cn">$1</span>');}
+function hlLine(line){
+  if(/^\s*#/.test(line))return '<span class="cc">'+escv(line)+'</span>';
+  const m=line.match(/^(\s*)(- )?(.*)$/),ind=m[1]||'',dash=m[2]?'<span class="cp">- </span>':'',rest=m[3]||'';
+  if(rest==='')return ind+dash;
+  const kv=rest.match(/^([^:#]+):(.*)$/);
+  if(kv)return ind+dash+'<span class="ck">'+escv(kv[1])+'</span><span class="cp">:</span>'+(kv[2]===''?'':hlVal(kv[2]));
+  return ind+dash+'<span class="src">'+hlVal(rest)+'</span>';}
+function renderCode(){
+  const src=$('#ymlsrc').textContent.replace(/^\n/,'').replace(/\n$/,'');
+  const f=document.createDocumentFragment();
+  src.split('\n').forEach((l,i)=>{const r=el('div','ln');r.appendChild(el('span','lnum',String(i+1)));
+    r.appendChild(el('span','src',hlLine(l)));f.appendChild(r);});
+  $('#code').innerHTML='';$('#code').appendChild(f);}
+
+/* ---- FORM (mode-aware) ---- */
+function curTest(){return model.chains[sel.ci].tests[sel.ti];}
+function kvBlock(rows){let h='';rows.forEach(r=>{h+='<div class="kvrow"><input class="finput" value="'+escv(r.k)+'" placeholder="key">'+
+  '<input class="finput" value="'+escv(r.v)+'" placeholder="value"><button class="del">×</button></div>';});return h;}
+function frow(label,val){return '<div class="frow"><label>'+label+'</label><input class="finput" value="'+escv(val)+'" data-f="'+label+'"></div>';}
+function renderForm(){
+  const t=curTest();const f=$('#form');
+  let opts='';model.chains.forEach((c,ci)=>c.tests.forEach((tt,ti)=>{
+    opts+='<option value="'+ci+'.'+ti+'"'+(ci===sel.ci&&ti===sel.ti?' selected':'')+'>'+tt.id+' · '+tt.name+'</option>';}));
+  let h='<div class="formsel"><select id="testSel">'+opts+'</select></div>';
+  h+='<div class="fsec"><div class="fsec-h">Umum</div>'+frow('ID',t.id)+frow('Nama',t.name)+frow('Modul',t.module)+
+     '<div class="frow"><label>Deskripsi</label><textarea class="finput" data-f="Deskripsi">'+escv(t.desc)+'</textarea></div></div>';
+  h+='<div class="fsec"><div class="fsec-h">Mode eksekusi</div><div class="modetoggle">'+
+     '<button class="'+(t.mode==='http'?'on http':'')+'" data-m="http">HTTP</button>'+
+     '<button class="'+(t.mode==='command'?'on command':'')+'" data-m="command">Command</button></div></div>';
+  if(t.mode==='http'){const x=t.http;
+    h+='<div class="fsec"><div class="fsec-h">Request<span class="mode http">http</span></div>'+
+       '<div class="frow"><label>Method</label><select class="finput"><option '+(x.method==='GET'?'selected':'')+'>GET</option><option '+(x.method==='POST'?'selected':'')+'>POST</option><option>PUT</option><option>DELETE</option></select></div>'+
+       frow('URL',x.url)+
+       '<div class="frow"><label>Headers</label>'+kvBlock(x.headers)+'<button class="addrow" data-add="header"><span>+</span> Tambah header</button></div></div>';
+  }else{const x=t.command;
+    h+='<div class="fsec"><div class="fsec-h">Command<span class="mode command">command</span></div>'+
+       frow('Executable',x.exec)+
+       '<div class="frow"><label>Arguments</label>'+x.args.map(a=>'<div class="kvrow"><input class="finput" value="'+escv(a)+'"><button class="del">×</button></div>').join('')+'<button class="addrow" data-add="arg"><span>+</span> Tambah argument</button></div>'+
+       frow('Working dir',x.cwd||'')+
+       '<div class="frow"><label>Env</label>'+kvBlock(x.env)+'<button class="addrow" data-add="env"><span>+</span> Tambah env</button></div></div>';
+  }
+  h+='<div class="fsec"><div class="fsec-h">Parameter</div>';
+  if(t.params.length)t.params.forEach(p=>{h+='<div class="kvrow"><input class="finput" value="'+escv(p.k)+'" placeholder="nama"><select class="finput" style="flex:0 0 90px">'+['text','password','select','boolean','number'].map(o=>'<option'+((p.type||'text')===o?' selected':'')+'>'+o+'</option>').join('')+'</select><input class="finput" value="'+escv(p.v)+'" placeholder="default"><button class="del">×</button></div>';});
+  else h+='<div style="font-size:11.5px;color:var(--on-dark-faint);margin-bottom:8px">Belum ada parameter.</div>';
+  h+='<button class="addrow" data-add="param"><span>+</span> Tambah parameter</button></div>';
+  h+='<div class="fsec"><div class="fsec-h">post_script · goja</div><textarea class="finput" placeholder="// JavaScript">'+escv(t.post||'')+'</textarea></div>';
+  f.innerHTML=h;
+
+  $('#testSel').onchange=e=>{const p=e.target.value.split('.');sel={ci:+p[0],ti:+p[1]};renderForm();renderPreview();};
+  f.querySelectorAll('[data-m]').forEach(b=>b.onclick=()=>{const tt=curTest();tt.mode=b.dataset.m;
+    if(b.dataset.m==='command'&&!tt.command)tt.command={exec:"",args:[],cwd:"",env:[],asserts:[{k:"exit_code",v:"0"}]};
+    if(b.dataset.m==='http'&&!tt.http)tt.http={method:"GET",url:"",headers:[],asserts:[{k:"status",v:"200"}]};
+    renderForm();renderPreview();});
+  f.querySelectorAll('[data-add]').forEach(b=>b.onclick=()=>{const tt=curTest(),w=b.dataset.add;
+    if(w==='param')tt.params.push({k:"param_baru",type:"text",v:""});
+    if(w==='header')tt.http.headers.push({k:"",v:""});
+    if(w==='arg')tt.command.args.push("");
+    if(w==='env')tt.command.env.push({k:"",v:""});
+    if(w==='assert')(tt.mode==='http'?tt.http:tt.command).asserts.push({k:"",v:""});
+    renderForm();renderPreview();});
+  f.querySelectorAll('[data-f]').forEach(inp=>inp.oninput=()=>{const tt=curTest(),k=inp.dataset.f;
+    if(k==='Nama')tt.name=inp.value;if(k==='Modul')tt.module=inp.value;if(k==='Deskripsi')tt.desc=inp.value;if(k==='URL'&&tt.http)tt.http.url=inp.value;
+    renderPreview();});
+}
+
+/* ---- PREVIEW ---- */
+function renderPreview(){
+  let h='<div class="pv-eyebrow">User Acceptance Test</div><div class="pv-title">'+escv(model.name)+'</div>'+
+    '<div class="pv-meta"><span class="chip">env <b>default</b></span><span class="chip">5 test</span><span class="chip">2 chain</span></div>';
+  model.chains.forEach((ch,ci)=>{
+    h+='<div class="pv-scenario"><div class="pv-scenario-h"><span class="pv-sn">Skenario '+(ci+1)+'</span><span class="pv-sname">'+escv(ch.name)+'</span><span class="rule"></span></div>';
+    ch.tests.forEach((t,ti)=>{
+      const s=(ci===sel.ci&&ti===sel.ti)?' sel':'';
+      h+='<div class="pv-tc'+s+'" data-sel="'+ci+'.'+ti+'"><div class="pv-tc-h"><span class="pv-id">'+t.id+'</span><span class="mode '+t.mode+'">'+t.mode+'</span><span class="pv-name">'+escv(t.name)+'</span><span class="pv-mod">'+escv(t.module)+'</span></div>'+
+        '<div class="pv-desc">'+escv(t.desc)+'</div>'+
+        '<div class="pv-line"><span class="k">Langkah</span><span>'+t.steps.map(escv).join(' · ')+'</span></div>'+
+        '<div class="pv-line"><span class="k">Diharapkan</span><span>'+escv(t.expect)+'</span></div>'+
+        (t.params.length?'<div class="pv-params">'+t.params.map(p=>'<span class="ptag">'+escv(p.k)+'</span>').join('')+'</div>':'')+'</div>';
+    });
+    h+='</div>';
+  });
+  const b=$('#pvbody');b.innerHTML=h;
+  b.querySelectorAll('[data-sel]').forEach(c=>c.onclick=()=>{const p=c.dataset.sel.split('.');sel={ci:+p[0],ti:+p[1]};renderForm();renderPreview();});
+}
+
+/* ---- RUN ---- */
+function pill(id){const st=statusOf[id]||'idle';const lb={idle:'menunggu',run:'berjalan',pass:'lolos',fail:'gagal'}[st];
+  return '<span class="pill '+st+'"><span class="pdot"></span>'+lb+'</span>';}
+function renderRun(){
+  let h='<div class="pv-eyebrow">Sesi eksekusi</div><div class="pv-title">'+escv(model.name)+'</div>';
+  h+='<div class="pblock" id="pb-all"></div>';
+  model.chains.forEach((ch,ci)=>{
+    h+='<div class="pv-scenario"><div class="pv-scenario-h"><span class="pv-sn">Skenario '+(ci+1)+'</span><span class="pv-sname">'+escv(ch.name)+'</span><span class="rule"></span><button class="chainrun" data-ci="'+ci+'"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg>Jalankan chain</button></div>';
+    h+=renderChainParams(ch);
+    h+='<div class="pblock" id="pb-c'+ci+'"></div>';
+    ch.tests.forEach(t=>{
+      h+='<div class="rc'+(verdictOf[t.id]?' v-'+verdictOf[t.id]:'')+'" id="rc-'+t.id+'"><div class="rc-h"><span class="pv-id">'+t.id+'</span><span class="mode '+t.mode+'">'+t.mode+'</span><span class="pv-name">'+escv(t.name)+'</span><span class="pv-mod" style="margin-left:auto">'+escv(t.module)+'</span><button class="runbtn" data-run="'+t.id+'"><svg viewBox="0 0 24 24"><path d="M6 4l14 8-14 8z"/></svg></button></div>'+
+        '<div class="rc-body"><div class="pv-desc">'+escv(t.desc)+'</div>'+
+        '<div class="pv-line"><span class="k">Diharapkan</span><span>'+escv(t.expect)+'</span></div>'+
+        '<div class="actual"><span class="k">Hasil aktual</span><span class="av" id="av-'+t.id+'">Belum dijalankan</span></div>'+
+        verdictRow(t.id)+'</div></div>';
+    });
+    h+='</div>';
+  });
+  const b=$('#runbody');b.innerHTML=h;
+  b.querySelectorAll('[data-run]').forEach(x=>x.onclick=()=>runTest(x.dataset.run));
+  b.querySelectorAll('[data-ci]').forEach(x=>x.onclick=()=>runChain(+x.dataset.ci));
+  b.querySelectorAll('[data-pw]').forEach(x=>x.onclick=()=>{const i=x.previousElementSibling;
+    i.type=i.type==='password'?'text':'password';x.textContent=i.type==='password'?'lihat':'tutup';});
+  b.querySelectorAll('[data-bool]').forEach(x=>x.onclick=()=>{const s=x.dataset.bool.split('|'),ch=model.chains.find(c=>c.name===s[0]);
+    const p=ch.cparams[+s[1]];p.v=!p.v;x.classList.toggle('on',p.v);x.nextElementSibling.textContent=p.v?'aktif':'nonaktif';});
+  b.querySelectorAll('[data-v]').forEach(x=>x.onclick=()=>{const s=x.dataset.v.split('|');setVerdict(s[0],s[1]);});
+  b.querySelectorAll('[data-note]').forEach(x=>x.oninput=()=>{noteOf[x.dataset.note]=x.value;});
+  updateProgress();
+}
+function verdictRow(id){
+  const v=verdictOf[id];
+  const btn=(val,label,cls)=>'<button class="vbtn '+cls+(v===val?' on':'')+'" data-v="'+id+'|'+val+'">'+label+'</button>';
+  return '<div class="verdict"><div class="vbtns">'+btn('pass','Pass','vp')+btn('failed','Failed','vf')+btn('skip','Skip','vs')+'</div>'+
+    '<input class="vnote" placeholder="Catatan (opsional)…" data-note="'+id+'" value="'+escv(noteOf[id]||'')+'"></div>';
+}
+function setVerdict(id,val){
+  verdictOf[id]=(verdictOf[id]===val?undefined:val);
+  const card=$('#rc-'+id);if(card)card.className='rc'+(verdictOf[id]?' v-'+verdictOf[id]:'');
+  const row=card&&card.querySelector('.vbtns');
+  if(row)row.querySelectorAll('.vbtn').forEach(x=>x.classList.toggle('on',x.dataset.v.split('|')[1]===verdictOf[id]));
+  updateProgress();
+}
+function pbSegments(ids){
+  let p=0,f=0,s=0;ids.forEach(id=>{const v=verdictOf[id];if(v==='pass')p++;else if(v==='failed')f++;else if(v==='skip')s++;});
+  const rated=p+f+s,n=ids.length,seg=(c,cls)=>c?'<div class="pseg '+cls+'" style="flex:'+c+'"></div>':'';
+  return '<div class="pbar">'+seg(p,'pp')+seg(f,'pf')+seg(s,'ps')+seg(n-rated,'pe')+'</div><div class="plabel">'+rated+'/'+n+' dinilai</div>';
+}
+function updateProgress(){
+  const all=[];model.chains.forEach((c,ci)=>{const ids=c.tests.map(t=>t.id);all.push.apply(all,ids);
+    const e=$('#pb-c'+ci);if(e)e.innerHTML=pbSegments(ids);});
+  const a=$('#pb-all');if(a)a.innerHTML=pbSegments(all);
+}
+function renderChainParams(ch){
+  if(!ch.cparams||!ch.cparams.length)return '';
+  let h='<div class="cparams"><div class="cparams-h">Parameter chain<span class="lockp">diisi sebelum run</span></div><div class="cpgrid">';
+  ch.cparams.forEach((p,i)=>{
+    h+='<div class="cpfield"><label>'+escv(p.k)+(p.required?'<span class="req">*</span>':'')+'<span class="cptype">'+p.type+'</span></label>';
+    if(p.type==='select')h+='<select class="cpin">'+p.options.map(o=>'<option'+(o===p.v?' selected':'')+'>'+escv(o)+'</option>').join('')+'</select>';
+    else if(p.type==='boolean')h+='<div class="boolrow"><button class="toggle'+(p.v?' on':'')+'" data-bool="'+escv(ch.name)+'|'+i+'"></button><span>'+(p.v?'aktif':'nonaktif')+'</span></div>';
+    else if(p.type==='password')h+='<div class="pwwrap"><input class="cpin" type="password" value="'+escv(p.v)+'"><button class="pwtoggle" data-pw>lihat</button></div>';
+    else h+='<input class="cpin"'+(p.type==='number'?' type="text" inputmode="numeric"':'')+' value="'+escv(p.v)+'">';
+    if(p.desc)h+='<div class="cpdesc">'+escv(p.desc)+'</div>';
+    h+='</div>';
+  });
+  return h+'</div>';
+}
+function findTest(id){for(const c of model.chains)for(const t of c.tests)if(t.id===id)return t;}
+function findChainName(id){for(const c of model.chains)for(const t of c.tests)if(t.id===id)return c.name;}
+function renderVars(fresh){
+  const b=$('#varbody');b.innerHTML='';
+  const g=el('div','vgroup');const gh=el('div','vgroup-h','global');gh.appendChild(el('span','scope lock','terkunci'));g.appendChild(gh);
+  model.global.forEach(v=>g.appendChild(vrow(v.k,v.v,v.desc,v.sensitive,true)));b.appendChild(g);
+  const c=el('div','vgroup');const ch=el('div','vgroup-h','vars chain');
+  if(Object.keys(liveVars).length)ch.appendChild(el('span','scope',liveScope));c.appendChild(ch);
+  const keys=Object.keys(liveVars);
+  if(!keys.length)c.appendChild(el('div','vempty','Muncul saat test dijalankan.'));
+  else keys.forEach(k=>{const r=vrow(k,liveVars[k].v,null,liveVars[k].sensitive,false);if(fresh&&fresh.includes(k))r.classList.add('fresh');c.appendChild(r);});
+  b.appendChild(c);
+  const p=el('div','vgroup');const ph=el('div','vgroup-h','params');ph.appendChild(el('span','scope','TC-012'));p.appendChild(ph);
+  [{k:"amount",v:"50000"},{k:"currency",v:"IDR"}].forEach(v=>p.appendChild(vrow(v.k,v.v,null,false,false)));b.appendChild(p);
+}
+function vrow(k,v,desc,sensitive,locked){
+  const r=el('div','vrow');r.appendChild(el('span','vkey',k));
+  const box=el('div');box.style.flex='1';const val=el('div','vval'+(locked?' locked':''));
+  val.textContent=sensitive?'••••••••':v;box.appendChild(val);if(desc)box.appendChild(el('div','vdesc',desc));r.appendChild(box);
+  if(sensitive){const rv=el('button','reveal','lihat');let sh=false;
+    rv.onclick=()=>{sh=!sh;val.textContent=sh?v:'••••••••';rv.textContent=sh?'tutup':'lihat';};r.appendChild(rv);}
+  return r;
+}
+function setStatus(id,st){statusOf[id]=st;const p=$('#pill-'+id);if(p)p.innerHTML=pill(id);}
+async function runTest(id){
+  const t=findTest(id);liveScope=findChainName(id);
+  const av=$('#av-'+id);av.className='av running';av.innerHTML='<span class="spin"></span>Menjalankan…';
+  log('','<b>'+id+'</b> ▷ mulai · '+t.mode);
+  if(t.mode==='http')log('dim','→ '+t.http.method+' '+t.http.url.replace('${global.base_url}','https://api-staging'));
+  else log('dim','$ '+t.command.exec+' '+(t.command.args||[]).join(' '));
+  await sleep(750);av.className='av done';av.textContent=t.actual;
+  if(t.mode==='http')log('dim','← 200 · '+(90+Math.floor(Math.random()*120))+'ms');
+  else log('dim','exit 0');
+  const fresh=Object.keys(t.sets||{});fresh.forEach(k=>{liveVars[k]=t.sets[k];log('accent','post_script → vars.'+k);});
+  renderVars(fresh);log('','<b>'+id+'</b> selesai · nunggu verdict');
+  runCount++;updateSummary();
+}
+async function runChain(ci){liveVars={};liveScope=model.chains[ci].name;renderVars();
+  for(const t of model.chains[ci].tests){await runTest(t.id);await sleep(160);}}
+async function runAll(){
+  verdictOf={};noteOf={};liveVars={};runCount=0;updateSummary();renderRun();log('','── jalankan semua ──');
+  for(let ci=0;ci<model.chains.length;ci++){liveVars={};for(const t of model.chains[ci].tests){await runTest(t.id);await sleep(160);}await sleep(200);}
+}
+function updateSummary(){$('#stRun').textContent=runCount;$('#runsummary').innerHTML='<b>'+runCount+'</b>/5 dijalankan';}
+
+/* ---- toggles ---- */
+$('#tabForm').onclick=()=>{$('#tabForm').classList.add('on');$('#tabCode').classList.remove('on');$('#form').classList.add('on');$('#code').classList.add('hide');};
+$('#tabCode').onclick=()=>{$('#tabCode').classList.add('on');$('#tabForm').classList.remove('on');$('#form').classList.remove('on');$('#code').classList.remove('hide');};
+function setMode(m){const build=m==='build';
+  $('#mBuild').classList.toggle('on',build);$('#mRun').classList.toggle('on',!build);
+  $('#screen-build').classList.toggle('on',build);$('#screen-run').classList.toggle('on',!build);
+  $('#ctxBuild').style.display=build?'':'none';$('#ctxRun').style.display=build?'none':'';}
+$('#mBuild').onclick=()=>setMode('build');
+$('#mRun').onclick=()=>{setMode('run');renderRun();renderVars();};
+$('#ctxRun').onclick=runAll;
+
+/* ---- log ---- */
+function ts(){return new Date().toLocaleTimeString('id-ID',{hour12:false});}
+function log(cls,html){const lb=$('#logbody');if(!lb)return;const e=lb.querySelector('.logempty');if(e)e.remove();
+  const line=el('div','logline'+(cls?' '+cls:''));line.innerHTML='<span class="lt">'+ts()+'</span>'+html;lb.appendChild(line);lb.scrollTop=lb.scrollHeight;}
+$('#logclear').onclick=()=>{$('#logbody').innerHTML='<div class="logempty">Belum ada aktivitas. Jalankan test untuk melihat log.</div>';};
+
+/* ---- resize panels ---- */
+let rz=null;
+document.addEventListener('mousedown',e=>{const g=e.target.closest('.gutter');if(!g)return;
+  const key=g.dataset.rz;let edge;
+  if(key==='bw')edge=$('#screen-build').getBoundingClientRect().left;
+  else if(key==='varsw')edge=$('#screen-run').getBoundingClientRect().right;
+  else edge=document.querySelector('.run-left').getBoundingClientRect().bottom;
+  rz={key,edge,axis:g.classList.contains('gh')?'y':'x'};
+  document.body.style.cursor=rz.axis==='x'?'col-resize':'row-resize';document.body.style.userSelect='none';e.preventDefault();});
+document.addEventListener('mousemove',e=>{if(!rz)return;let v;
+  if(rz.key==='bw')v=Math.max(300,Math.min(e.clientX-rz.edge,window.innerWidth-380));
+  else if(rz.key==='varsw')v=Math.max(220,Math.min(rz.edge-e.clientX,window.innerWidth-420));
+  else v=Math.max(80,Math.min(rz.edge-e.clientY,window.innerHeight-260));
+  document.documentElement.style.setProperty('--'+rz.key,v+'px');});
+document.addEventListener('mouseup',()=>{if(rz){rz=null;document.body.style.cursor='';document.body.style.userSelect='';}});
+
+/* ---- init ---- */
+renderCode();renderForm();renderPreview();
+</script>
+</body>
+</html>
