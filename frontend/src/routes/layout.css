@@ -75,22 +75,22 @@
 	.pv-expected {
 		@apply rounded-sm bg-[var(--color-pass-bg)] px-2 py-1 text-[12.5px] text-[var(--color-ink)] border-l-2 border-[var(--color-pass)];
 	}
-	.pill-mono {
-		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono;
-	}
+	/* Pill variants. Tailwind v4 forbids @apply-ing a component class
+	   inside @layer components, so each variant lists its own utilities
+	   in full rather than chaining a shared `pill-mono` base. */
 	.pill-http {
-		@apply pill-mono bg-[var(--color-http-bg)] text-[var(--color-http)] uppercase;
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase bg-[var(--color-http-bg)] text-[var(--color-http)];
 	}
 	.pill-cmd {
-		@apply pill-mono bg-[var(--color-cmd-bg)] text-[var(--color-cmd)] uppercase;
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase bg-[var(--color-cmd-bg)] text-[var(--color-cmd)];
 	}
 	.pill-idle {
-		@apply pill-mono bg-[var(--color-idle-bg)] text-[var(--color-idle)] uppercase;
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase bg-[var(--color-idle-bg)] text-[var(--color-idle)];
 	}
 	.pill-param {
-		@apply pill-mono bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)];
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)];
 	}
 	.pill-chain-param {
-		@apply pill-mono bg-[var(--color-idle-bg)] text-[var(--color-dim)];
+		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono bg-[var(--color-idle-bg)] text-[var(--color-dim)];
 	}
 }
