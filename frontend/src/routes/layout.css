@@ -1,1 +1,33 @@
 @import 'tailwindcss';
+@import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
+
+/* Design tokens — plan §11, §15. Aksen biru, permukaan putih. Nanti
+   ditutup dengan [data-theme="dark"] block untuk switch tema. */
+@theme {
+	--font-sans: "IBM Plex Sans", system-ui, sans-serif;
+	--font-mono: "IBM Plex Mono", ui-monospace, monospace;
+
+	--color-accent: #1667D8;
+	--color-accent-deep: #0E4CA8;
+	--color-accent-bg: #E7F0FC;
+
+	--color-ink: #17202B;
+	--color-dim: #5A636D;
+	--color-faint: #98A0A8;
+	--color-border: #E4E7EC;
+	--color-border-soft: #EEF0F3;
+	--color-surface: #FFFFFF;
+	--color-surface-alt: #F7F8FA;
+
+	--color-pass: #2E7D46;
+	--color-pass-bg: #E4F1E8;
+	--color-fail: #C24632;
+	--color-fail-bg: #FBE7E2;
+	--color-idle: #7A828C;
+	--color-idle-bg: #EEF1F5;
+
+	--color-http: #245E80;
+	--color-http-bg: #E3EEF6;
+	--color-cmd: #5A4785;
+	--color-cmd-bg: #ECE8F4;
+}

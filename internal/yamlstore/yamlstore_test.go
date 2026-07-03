@@ -1,0 +1,161 @@
+package yamlstore
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+)
+
+const flowFixture = `version: "1"
+name: "flow-style rejection"
+config:
+  http:
+    timeout: 5s
+  global:
+    base_url:
+      type: text
+      default: "https://example.test"
+chains:
+  - name: "one"
+    tests:
+      - id: TC-1
+        name: "flow body"
+        mode: http
+        http:
+          method: POST
+          url: "${global.base_url}/x"
+          body: [a, b, c]
+`
+
+const malformedFixture = `version: "1"
+name: "broken
+config:
+  http:
+    timeout: 5s
+`
+
+func testdataUatYML(t *testing.T) string {
+	t.Helper()
+	// yamlstore_test.go lives in .../internal/yamlstore/; the sample
+	// uat.yml is three levels up under docs/.
+	p, err := filepath.Abs("../../docs/uat.yml")
+	if err != nil {
+		t.Fatalf("abs: %v", err)
+	}
+	return p
+}
+
+func TestParse_uatYML(t *testing.T) {
+	doc, err := Open(testdataUatYML(t))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	m := doc.Model()
+	if got, want := m.Name, "Payment Service UAT"; got != want {
+		t.Errorf("Name = %q, want %q", got, want)
+	}
+	if got, want := len(m.Chains), 2; got != want {
+		t.Fatalf("len(Chains) = %d, want %d", got, want)
+	}
+	if got, want := len(m.Chains[0].Tests), 2; got != want {
+		t.Errorf("chain[0].Tests = %d, want %d", got, want)
+	}
+	if got, want := len(m.Chains[1].Tests), 3; got != want {
+		t.Errorf("chain[1].Tests = %d, want %d", got, want)
+	}
+	// Sanity: sensitive password global is flagged.
+	if !m.Config.Global["admin_password"].Sensitive {
+		t.Errorf("admin_password should be sensitive")
+	}
+	// Sanity: http timeout parsed as duration.
+	if got, want := m.Config.HTTP.Timeout, 30*time.Second; got != want {
+		t.Errorf("timeout = %v, want %v", got, want)
+	}
+	// Sanity: chain[1].tests[2] has params.amount = number 50000.
+	amount := m.Chains[1].Tests[2].Params["amount"]
+	if amount.Type != "number" {
+		t.Errorf("amount.Type = %q, want %q", amount.Type, "number")
+	}
+	// Post_script literal preserved.
+	if !strings.Contains(m.Chains[0].Tests[0].PostScript, "vars.token = response.json.token") {
+		t.Errorf("TC-001 post_script not captured; got %q", m.Chains[0].Tests[0].PostScript)
+	}
+}
+
+func TestParse_KeepsComments(t *testing.T) {
+	doc, err := Open(testdataUatYML(t))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	src := string(doc.Source())
+	// Comments from the sample fixture must round-trip.
+	for _, needle := range []string{
+		"UATron — contoh uat.yml",
+		"pengaturan level-app",
+		"global = deklarasi input",
+	} {
+		if !strings.Contains(src, needle) {
+			t.Errorf("Source() missing comment substring %q", needle)
+		}
+	}
+}
+
+func TestLint_FlowStyle_Rejected(t *testing.T) {
+	doc, err := Parse([]byte(flowFixture), "flow.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	issues := Lint(doc)
+	found := false
+	for _, iss := range issues {
+		if iss.Rule == "flow-style" && iss.Severity == LintError {
+			found = true
+			if iss.Line == 0 {
+				t.Errorf("flow-style issue has no line: %+v", iss)
+			}
+		}
+	}
+	if !found {
+		t.Fatalf("expected a flow-style lint issue; got %+v", issues)
+	}
+}
+
+func TestParse_MalformedYAML(t *testing.T) {
+	_, err := Parse([]byte(malformedFixture), "broken.yml")
+	if err == nil {
+		t.Fatal("expected parse error, got nil")
+	}
+	pe, ok := err.(*ParseError)
+	if !ok {
+		t.Fatalf("expected *ParseError, got %T (%v)", err, err)
+	}
+	if pe.Line == 0 {
+		t.Errorf("ParseError.Line should be non-zero: %+v", pe)
+	}
+}
+
+func TestLint_MissingMode(t *testing.T) {
+	src := `version: "1"
+name: "no mode"
+chains:
+  - name: "c1"
+    tests:
+      - id: TC-x
+        name: "orphan"
+`
+	doc, err := Parse([]byte(src), "no-mode.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	issues := Lint(doc)
+	found := false
+	for _, iss := range issues {
+		if iss.Rule == "missing-mode" {
+			found = true
+		}
+	}
+	if !found {
+		t.Fatalf("expected missing-mode issue; got %+v", issues)
+	}
+}
