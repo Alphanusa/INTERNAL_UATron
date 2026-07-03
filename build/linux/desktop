@@ -1,0 +1,13 @@
+[Desktop Entry]
+Version=1.0
+Name=My Product
+Comment=A uatron application
+# The Exec line includes %u to pass the URL to the application
+Exec=/usr/local/bin/uatron.exe %u
+Terminal=false
+Type=Application
+Icon=uatron.exe
+Categories=Utility;
+StartupWMClass=uatron.exe
+
+ 
