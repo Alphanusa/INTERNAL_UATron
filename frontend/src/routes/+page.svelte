@@ -1,11 +1,16 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import { UATService, type SessionState, type TestResult, type Verdict } from '$lib/bindings/uatron';
+  import type { Test } from '$lib/bindings/uatron/internal/uatspec/models';
 
   type Mode = 'build' | 'run';
+  type EditorView = 'form' | 'code';
 
   let mode = $state<Mode>('build');
+  let editorView = $state<EditorView>('form');
   let session = $state<SessionState | null>(null);
+  let selected = $state<{ ci: number; ti: number }>({ ci: 0, ti: 0 });
+  let rawYAML = $state<string>('');
   let running = $state<Record<string, boolean>>({});
   let errorMsg = $state<string>('');
 
@@ -14,6 +19,29 @@
   );
   const chainCount: number = $derived(session?.spec?.Chains?.length ?? 0);
   const runCount: number = $derived(Object.keys(session?.actuals ?? {}).length);
+
+  const allTests: Array<{ ci: number; ti: number; test: Test }> = $derived.by(() => {
+    const out: Array<{ ci: number; ti: number; test: Test }> = [];
+    if (!session?.spec?.Chains) return out;
+    session.spec.Chains.forEach((c, ci) => c.Tests.forEach((t, ti) => out.push({ ci, ti, test: t })));
+    return out;
+  });
+
+  const currentTest: Test | null = $derived(
+    session?.spec?.Chains?.[selected.ci]?.Tests?.[selected.ti] ?? null
+  );
+
+  const highlightedYAML: string[] = $derived(rawYAML.split('\n').map(hlLine));
+
+  function selectTest(ci: number, ti: number) {
+    selected = { ci, ti };
+  }
+
+  function onSelectChange(e: Event) {
+    const value = (e.target as HTMLSelectElement).value;
+    const [ci, ti] = value.split('.').map(Number);
+    selectTest(ci, ti);
+  }
 
   function shortError(e: unknown): string {
     const raw = e instanceof Error ? e.message : String(e);
@@ -24,10 +52,46 @@
   onMount(async () => {
     try {
       session = await UATService.LoadSample();
+      rawYAML = (await UATService.RawYAML()) ?? '';
     } catch (e) {
       errorMsg = shortError(e);
     }
   });
+
+  /* ---- YAML highlight (adapted from docs/prototype/uatron.html) ---- */
+  function escHTML(s: string): string {
+    return s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+  }
+  function hlVal(v: string): string {
+    let s = escHTML(v);
+    s = s
+      .replace(/\$\{[^}]+\}/g, (x) => '' + x + '')
+      .replace(/"[^"]*"/g, (x) => '' + x + '')
+      .replace(/\b(true|false|\d+[a-z]?)\b/g, (x) => '' + x + '');
+    return s
+      .replace(/([^]*)/g, '<span class="cv">$1</span>')
+      .replace(/([^]*)/g, '<span class="cs">$1</span>')
+      .replace(/([^]*)/g, '<span class="cn">$1</span>');
+  }
+  function hlLine(line: string): string {
+    if (/^\s*#/.test(line)) return '<span class="cc">' + escHTML(line) + '</span>';
+    const m = line.match(/^(\s*)(- )?(.*)$/);
+    const ind = m?.[1] ?? '';
+    const dash = m?.[2] ? '<span class="cp">- </span>' : '';
+    const rest = m?.[3] ?? '';
+    if (rest === '') return ind + dash;
+    const kv = rest.match(/^([^:#]+):(.*)$/);
+    if (kv)
+      return (
+        ind +
+        dash +
+        '<span class="ck">' +
+        escHTML(kv[1]) +
+        '</span><span class="cp">:</span>' +
+        (kv[2] === '' ? '' : hlVal(kv[2]))
+      );
+    return ind + dash + '<span class="src">' + hlVal(rest) + '</span>';
+  }
 
   async function runTest(id: string) {
     if (running[id]) return;
@@ -131,21 +195,171 @@
   <!-- ================= SCREENS ================= -->
   {#if mode === 'build'}
     <div class="screen screen-build">
-      <!-- editor pane placeholder for Step 2 -->
+      <!-- editor pane -->
       <section class="pane editor">
         <div class="panehead dark">
           <div class="subseg" role="tablist" aria-label="Editor view">
-            <button class="on" role="tab" aria-selected="true">Form</button>
-            <button role="tab" aria-selected="false">Code</button>
+            <button
+              class:on={editorView === 'form'}
+              role="tab"
+              aria-selected={editorView === 'form'}
+              onclick={() => (editorView = 'form')}>Form</button>
+            <button
+              class:on={editorView === 'code'}
+              role="tab"
+              aria-selected={editorView === 'code'}
+              onclick={() => (editorView = 'code')}>Code</button>
           </div>
           <span class="plabel dim">definisi</span>
         </div>
-        <div class="pane-body editor-placeholder">
-          <div class="placeholder">
-            <div class="placeholder-title">Editor</div>
-            <div class="placeholder-desc">Form &amp; Code view masuk di Step 2.</div>
+
+        {#if editorView === 'form'}
+          <div class="pane-body form">
+            {#if !currentTest}
+              <div class="placeholder">
+                <div class="placeholder-title">Editor</div>
+                <div class="placeholder-desc">Memuat definisi…</div>
+              </div>
+            {:else}
+              {@const t = currentTest}
+              <div class="formsel">
+                <select
+                  value={`${selected.ci}.${selected.ti}`}
+                  onchange={onSelectChange}
+                  aria-label="Pilih test">
+                  {#each allTests as { ci, ti, test }}
+                    <option value={`${ci}.${ti}`}>{test.ID} · {test.Name}</option>
+                  {/each}
+                </select>
+              </div>
+
+              <div class="fsec">
+                <div class="fsec-h">Umum</div>
+                <div class="frow">
+                  <label for="f-id">ID</label>
+                  <input id="f-id" class="finput" value={t.ID} readonly />
+                </div>
+                <div class="frow">
+                  <label for="f-name">Nama</label>
+                  <input id="f-name" class="finput" value={t.Name} readonly />
+                </div>
+                <div class="frow">
+                  <label for="f-module">Modul</label>
+                  <input id="f-module" class="finput" value={t.Module} readonly />
+                </div>
+                <div class="frow">
+                  <label for="f-desc">Deskripsi</label>
+                  <textarea id="f-desc" class="finput" readonly>{t.Description}</textarea>
+                </div>
+              </div>
+
+              <div class="fsec">
+                <div class="fsec-h">Mode eksekusi</div>
+                <div class="modetoggle">
+                  <button class:on={t.Mode === 'http'} class:http={t.Mode === 'http'} disabled title="Ganti mode: sync AST goccy masuk di slice mendatang">HTTP</button>
+                  <button class:on={t.Mode === 'command'} class:command={t.Mode === 'command'} disabled title="Ganti mode: sync AST goccy masuk di slice mendatang">Command</button>
+                </div>
+              </div>
+
+              {#if t.Mode === 'http' && t.HTTP}
+                <div class="fsec">
+                  <div class="fsec-h">Request<span class="mode http">http</span></div>
+                  <div class="frow">
+                    <label for="f-method">Method</label>
+                    <input id="f-method" class="finput" value={t.HTTP.Method} readonly />
+                  </div>
+                  <div class="frow">
+                    <label for="f-url">URL</label>
+                    <input id="f-url" class="finput" value={t.HTTP.URL} readonly />
+                  </div>
+                  <div class="frow">
+                    <div class="flabel">Headers</div>
+                    {#each Object.entries(t.HTTP.Headers ?? {}) as [k, v]}
+                      <div class="kvrow">
+                        <input class="finput" value={k} readonly />
+                        <input class="finput" value={v} readonly />
+                      </div>
+                    {/each}
+                    {#if Object.keys(t.HTTP.Headers ?? {}).length === 0}
+                      <div class="fnone">Belum ada header.</div>
+                    {/if}
+                    <button class="addrow" disabled title="Sync AST goccy masuk di slice mendatang"><span>+</span> Tambah header</button>
+                  </div>
+                </div>
+              {:else if t.Mode === 'command' && t.Command}
+                <div class="fsec">
+                  <div class="fsec-h">Command<span class="mode command">command</span></div>
+                  <div class="frow">
+                    <label for="f-exec">Executable</label>
+                    <input id="f-exec" class="finput" value={t.Command.Exec} readonly />
+                  </div>
+                  <div class="frow">
+                    <div class="flabel">Arguments</div>
+                    {#each t.Command.Args ?? [] as arg}
+                      <div class="kvrow">
+                        <input class="finput" value={arg} readonly />
+                      </div>
+                    {/each}
+                    {#if (t.Command.Args ?? []).length === 0}
+                      <div class="fnone">Belum ada argument.</div>
+                    {/if}
+                    <button class="addrow" disabled title="Sync AST goccy masuk di slice mendatang"><span>+</span> Tambah argument</button>
+                  </div>
+                  <div class="frow">
+                    <label for="f-cwd">Working dir</label>
+                    <input id="f-cwd" class="finput" value={t.Command.Cwd} readonly />
+                  </div>
+                  <div class="frow">
+                    <div class="flabel">Env</div>
+                    {#each Object.entries(t.Command.Env ?? {}) as [k, v]}
+                      <div class="kvrow">
+                        <input class="finput" value={k} readonly />
+                        <input class="finput" value={v} readonly />
+                      </div>
+                    {/each}
+                    {#if Object.keys(t.Command.Env ?? {}).length === 0}
+                      <div class="fnone">Belum ada env.</div>
+                    {/if}
+                    <button class="addrow" disabled title="Sync AST goccy masuk di slice mendatang"><span>+</span> Tambah env</button>
+                  </div>
+                </div>
+              {/if}
+
+              <div class="fsec">
+                <div class="fsec-h">Parameter</div>
+                {#each Object.entries(t.Params ?? {}) as [k, decl]}
+                  <div class="kvrow">
+                    <input class="finput" value={k} readonly />
+                    <input class="finput ftype" value={decl?.Type ?? 'text'} readonly />
+                    <input class="finput" value={String(decl?.Default ?? '')} readonly />
+                  </div>
+                {/each}
+                {#if Object.keys(t.Params ?? {}).length === 0}
+                  <div class="fnone">Belum ada parameter.</div>
+                {/if}
+                <button class="addrow" disabled title="Sync AST goccy masuk di slice mendatang"><span>+</span> Tambah parameter</button>
+              </div>
+
+              <div class="fsec">
+                <div class="fsec-h">post_script · goja</div>
+                <textarea class="finput mono" placeholder="// JavaScript" readonly>{t.PostScript ?? ''}</textarea>
+              </div>
+            {/if}
           </div>
-        </div>
+        {:else}
+          <div class="pane-body code">
+            {#if !rawYAML}
+              <div class="placeholder">
+                <div class="placeholder-title">Code</div>
+                <div class="placeholder-desc">Memuat YAML…</div>
+              </div>
+            {:else}
+              {#each highlightedYAML as line, i}
+                <div class="ln"><span class="lnum">{i + 1}</span><span class="src">{@html line}</span></div>
+              {/each}
+            {/if}
+          </div>
+        {/if}
       </section>
 
       <div class="gutter gv"></div>
@@ -174,8 +388,13 @@
                 <span class="pv-sname">{chain.Name}</span>
                 <span class="rule"></span>
               </div>
-              {#each chain.Tests as t}
-                <div class="pv-tc">
+              {#each chain.Tests as t, ti}
+                <button
+                  type="button"
+                  class="pv-tc"
+                  class:sel={selected.ci === ci && selected.ti === ti}
+                  onclick={() => selectTest(ci, ti)}
+                  title="Klik untuk pilih test ini di editor">
                   <div class="pv-tc-h">
                     <span class="pv-id">{t.ID}</span>
                     <span class="mode {t.Mode}">{t.Mode}</span>
@@ -189,7 +408,7 @@
                   {#if t.Expected}
                     <div class="pv-line"><span class="k">Diharapkan</span><span>{t.Expected}</span></div>
                   {/if}
-                </div>
+                </button>
               {/each}
             </div>
           {/each}
@@ -1000,5 +1219,218 @@
   }
   .statusbar .ok {
     color: var(--accent);
+  }
+
+  /* ================= EDITOR: FORM ================= */
+  .form {
+    padding: 14px 16px 40px;
+    color: var(--on-dark);
+  }
+  .formsel {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    margin-bottom: 16px;
+  }
+  .formsel select {
+    background: var(--ink);
+    border: 1px solid var(--ink-line);
+    color: var(--on-dark);
+    border-radius: 7px;
+    padding: 7px 10px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    width: 100%;
+  }
+  .fsec {
+    border: 1px solid var(--ink-line);
+    border-radius: 10px;
+    padding: 13px 14px;
+    margin-bottom: 12px;
+    background: var(--ink);
+  }
+  .fsec-h {
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--on-dark-faint);
+    font-weight: 600;
+    margin-bottom: 11px;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .fsec-h .mode {
+    margin-left: auto;
+  }
+  .frow {
+    margin-bottom: 10px;
+  }
+  .frow:last-child {
+    margin-bottom: 0;
+  }
+  .frow label,
+  .frow .flabel {
+    display: block;
+    font-size: 10.5px;
+    letter-spacing: 0.06em;
+    text-transform: uppercase;
+    color: var(--on-dark-faint);
+    margin-bottom: 4px;
+  }
+  .finput {
+    width: 100%;
+    background: var(--ink-2);
+    border: 1px solid var(--ink-line);
+    border-radius: 6px;
+    padding: 8px 10px;
+    color: var(--on-dark);
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+  }
+  .finput[readonly] {
+    color: var(--on-dark-dim);
+    cursor: default;
+  }
+  .finput::placeholder {
+    color: #a9b0a8;
+  }
+  textarea.finput {
+    resize: vertical;
+    min-height: 52px;
+    line-height: 1.6;
+  }
+  textarea.finput.mono {
+    min-height: 80px;
+  }
+  .modetoggle {
+    display: flex;
+    background: var(--ink-2);
+    border: 1px solid var(--ink-line);
+    border-radius: 7px;
+    padding: 2px;
+    gap: 2px;
+  }
+  .modetoggle button {
+    flex: 1;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--on-dark-dim);
+    padding: 6px;
+    border-radius: 5px;
+    font-family: 'IBM Plex Mono', monospace;
+  }
+  .modetoggle button.on.http {
+    background: var(--http-bg);
+    color: var(--http);
+  }
+  .modetoggle button.on.command {
+    background: var(--cmd-bg);
+    color: var(--cmd);
+  }
+  .modetoggle button:disabled {
+    cursor: not-allowed;
+  }
+  .kvrow {
+    display: flex;
+    gap: 6px;
+    margin-bottom: 6px;
+  }
+  .kvrow .finput {
+    flex: 1;
+  }
+  .kvrow .ftype {
+    flex: 0 0 90px;
+  }
+  .addrow {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 11.5px;
+    font-weight: 500;
+    color: var(--accent);
+    border: 1px dashed var(--ink-line);
+    border-radius: 6px;
+    padding: 6px 10px;
+    width: 100%;
+    justify-content: center;
+    margin-top: 2px;
+    background: transparent;
+  }
+  .addrow:disabled {
+    color: var(--on-dark-faint);
+    cursor: not-allowed;
+  }
+  .addrow span {
+    font-size: 14px;
+    line-height: 1;
+  }
+  .fnone {
+    font-size: 11.5px;
+    color: var(--on-dark-faint);
+    margin-bottom: 8px;
+    font-style: italic;
+  }
+
+  /* ================= EDITOR: CODE ================= */
+  .code {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12.5px;
+    line-height: 1.7;
+    padding: 8px 0 40px;
+  }
+  .ln {
+    display: flex;
+    white-space: pre;
+  }
+  .ln:hover {
+    background: rgba(0, 0, 0, 0.035);
+  }
+  .lnum {
+    flex-shrink: 0;
+    width: 40px;
+    text-align: right;
+    padding-right: 12px;
+    color: #aeb4ac;
+    user-select: none;
+  }
+  .src {
+    color: var(--on-dark);
+  }
+  :global(.code .ck) {
+    color: #1a5fb4;
+  }
+  :global(.code .cs) {
+    color: #9a6a1e;
+  }
+  :global(.code .cc) {
+    color: #8a938f;
+    font-style: italic;
+  }
+  :global(.code .cn) {
+    color: #217f86;
+  }
+  :global(.code .cv) {
+    color: #b0417f;
+  }
+  :global(.code .cp) {
+    color: #8a949c;
+  }
+
+  /* Preview card as button (jump-to-edit) */
+  .pv-tc {
+    display: block;
+    width: 100%;
+    text-align: left;
+    cursor: pointer;
+    border-left: 3px solid var(--border);
+    transition: border-color 0.15s;
+  }
+  .pv-tc.sel {
+    border-left-color: var(--accent);
+    box-shadow: 0 0 0 1px var(--accent-bg);
+  }
+  .pv-tc:hover:not(.sel) {
+    border-left-color: var(--dim);
   }
 </style>

@@ -74,6 +74,13 @@ func (s *UATService) LoadSample() (*SessionState, error) {
 	return s.snapshot(), nil
 }
 
+// RawYAML returns the raw bytes of the loaded uat.yml as a string. The
+// Code view uses this as the display source; sync-2-arah via AST goccy
+// lands with the editor persistence slice.
+func (s *UATService) RawYAML() (string, error) {
+	return string(sampleYAML), nil
+}
+
 // State returns the current session snapshot without mutating anything.
 func (s *UATService) State() (*SessionState, error) {
 	s.mu.RLock()

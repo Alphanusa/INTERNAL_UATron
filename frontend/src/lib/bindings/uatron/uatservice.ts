@@ -25,6 +25,15 @@ export function LoadSample(): $CancellablePromise<$models.SessionState | null> {
 }
 
 /**
+ * RawYAML returns the raw bytes of the loaded uat.yml as a string. The
+ * Code view uses this as the display source; sync-2-arah via AST goccy
+ * lands with the editor persistence slice.
+ */
+export function RawYAML(): $CancellablePromise<string> {
+    return $Call.ByID(3335716576);
+}
+
+/**
  * RunTest executes a single test by ID. Templating and env resolution are
  * stubbed in this slice: the URL/headers/body from the yaml are sent
  * as-is, and any ${global.base_url} in the URL is substituted with the
