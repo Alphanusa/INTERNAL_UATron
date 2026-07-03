@@ -1,24 +1,64 @@
 <script lang="ts">
-  import { onMount } from 'svelte';
+  import { onMount, tick } from 'svelte';
   import { UATService, type SessionState, type TestResult, type Verdict } from '$lib/bindings/uatron';
   import type { Test } from '$lib/bindings/uatron/internal/uatspec/models';
 
   type Mode = 'build' | 'run';
   type EditorView = 'form' | 'code';
+  type LogLine = { at: string; html: string; cls?: string };
 
   let mode = $state<Mode>('build');
   let editorView = $state<EditorView>('form');
   let session = $state<SessionState | null>(null);
+  // Wails class-instance bindings aren't wrapped by Svelte's $state proxy
+  // (only plain objects/arrays are). Keep the mutable maps at top level so
+  // reactivity fires on assignment.
+  let actuals = $state<{ [k: string]: TestResult | undefined }>({});
+  let verdicts = $state<{ [k: string]: Verdict | undefined }>({});
   let selected = $state<{ ci: number; ti: number }>({ ci: 0, ti: 0 });
   let rawYAML = $state<string>('');
   let running = $state<Record<string, boolean>>({});
   let errorMsg = $state<string>('');
 
+  // Run screen state (Step 3)
+  let logLines = $state<LogLine[]>([]);
+  let logBody: HTMLDivElement | null = $state(null);
+  let activeChain = $state<string>('—');
+  // Chain params values, indexed by chain name → param name → current value.
+  // Local only; env cache persistence lands with the environment slice.
+  let chainParams = $state<Record<string, Record<string, any>>>({});
+  // Which sensitive rows are currently revealed. Global rows keyed by
+  // "global.<k>", chain vars by "vars.<chainName>.<k>".
+  let revealed = $state<Record<string, boolean>>({});
+
+  // Reactive "vars chain" — currently populated by parsing PostScript hints
+  // from each test that has run in this session (goja executor is a later
+  // slice; this gives the inspector real content in the meantime).
+  const liveVars = $derived.by<Record<string, string>>(() => {
+    const out: Record<string, string> = {};
+    if (!session?.spec?.Chains) return out;
+    for (const chain of session.spec.Chains) {
+      if (chain.Name !== activeChain) continue;
+      for (const t of chain.Tests) {
+        if (!actuals[t.ID]) continue;
+        // Parse "vars.foo = ..." from PostScript so the inspector can hint
+        // at what will land there once goja is wired.
+        const post = t.PostScript ?? '';
+        const re = /vars\.([A-Za-z_][A-Za-z0-9_]*)\s*=/g;
+        let m: RegExpExecArray | null;
+        while ((m = re.exec(post)) !== null) {
+          out[m[1]] = '⟨akan diisi post_script⟩';
+        }
+      }
+    }
+    return out;
+  });
+
   const testCount: number = $derived(
     session?.spec?.Chains?.reduce((n: number, c) => n + c.Tests.length, 0) ?? 0
   );
   const chainCount: number = $derived(session?.spec?.Chains?.length ?? 0);
-  const runCount: number = $derived(Object.keys(session?.actuals ?? {}).length);
+  const runCount: number = $derived(Object.keys(actuals).length);
 
   const allTests: Array<{ ci: number; ti: number; test: Test }> = $derived.by(() => {
     const out: Array<{ ci: number; ti: number; test: Test }> = [];
@@ -51,7 +91,12 @@
 
   onMount(async () => {
     try {
-      session = await UATService.LoadSample();
+      const s = await UATService.LoadSample();
+      session = s;
+      // Flatten the class-instance maps to plain objects so Svelte's proxy
+      // tracks subsequent mutations.
+      actuals = s?.actuals ? { ...s.actuals } : {};
+      verdicts = s?.verdicts ? { ...s.verdicts } : {};
       rawYAML = (await UATService.RawYAML()) ?? '';
     } catch (e) {
       errorMsg = shortError(e);
@@ -93,16 +138,62 @@
     return ind + dash + '<span class="src">' + hlVal(rest) + '</span>';
   }
 
+  function ts(): string {
+    return new Date().toLocaleTimeString('id-ID', { hour12: false });
+  }
+  function log(html: string, cls?: string) {
+    logLines = [...logLines, { at: ts(), html, cls }];
+    // Scroll log body to the newest line on the next tick.
+    tick().then(() => {
+      if (logBody) logBody.scrollTop = logBody.scrollHeight;
+    });
+  }
+  function clearLog() {
+    logLines = [];
+  }
+
+  function findTest(id: string): { chain: string; test: Test } | null {
+    if (!session?.spec?.Chains) return null;
+    for (const chain of session.spec.Chains) {
+      for (const t of chain.Tests) {
+        if (t.ID === id) return { chain: chain.Name, test: t };
+      }
+    }
+    return null;
+  }
+
   async function runTest(id: string) {
     if (running[id]) return;
+    const found = findTest(id);
+    if (found) activeChain = found.chain;
     running = { ...running, [id]: true };
+    log(`<b>${id}</b> ▷ mulai · ${found?.test.Mode ?? '?'}`);
+    if (found?.test.Mode === 'http' && found.test.HTTP) {
+      log(`→ ${found.test.HTTP.Method} ${found.test.HTTP.URL}`, 'dim');
+    } else if (found?.test.Mode === 'command' && found.test.Command) {
+      log(`$ ${found.test.Command.Exec} ${(found.test.Command.Args ?? []).join(' ')}`, 'dim');
+    }
     try {
       const res = await UATService.RunTest(id);
-      if (res && session) {
-        session.actuals = { ...session.actuals, [id]: res };
+      if (res) {
+        actuals = { ...actuals, [id]: res };
       }
+      if (res?.http) {
+        if (res.http.error) log(`← error · ${res.http.error}`, 'dim');
+        else log(`← ${res.http.status} · ${res.http.duration_ms}ms`, 'dim');
+      }
+      // Reveal PostScript-hinted vars in the accent stream.
+      const post = found?.test.PostScript ?? '';
+      const re = /vars\.([A-Za-z_][A-Za-z0-9_]*)\s*=/g;
+      let m: RegExpExecArray | null;
+      while ((m = re.exec(post)) !== null) {
+        log(`post_script → vars.${m[1]}`, 'accent');
+      }
+      log(`<b>${id}</b> selesai · nunggu verdict`);
     } catch (e) {
-      errorMsg = shortError(e);
+      const msg = shortError(e);
+      log(`<b>${id}</b> gagal · ${msg}`, 'dim');
+      errorMsg = msg;
     } finally {
       running = { ...running, [id]: false };
     }
@@ -110,6 +201,7 @@
 
   async function runAll() {
     if (!session?.spec) return;
+    log('── jalankan semua ──');
     for (const chain of session.spec.Chains) {
       for (const t of chain.Tests) {
         if (t.Mode !== 'http') continue;
@@ -118,16 +210,38 @@
     }
   }
 
+  async function runChain(ci: number) {
+    if (!session?.spec) return;
+    const chain = session.spec.Chains[ci];
+    if (!chain) return;
+    activeChain = chain.Name;
+    log(`── jalankan chain "${chain.Name}" ──`);
+    for (const t of chain.Tests) {
+      if (t.Mode !== 'http') continue;
+      await runTest(t.ID);
+    }
+  }
+
+  function paramValue(chain: string, key: string, fallback: any): any {
+    return chainParams[chain]?.[key] ?? fallback;
+  }
+  function setParam(chain: string, key: string, value: any) {
+    const prev = chainParams[chain] ?? {};
+    chainParams = { ...chainParams, [chain]: { ...prev, [key]: value } };
+  }
+  function toggleReveal(key: string) {
+    revealed = { ...revealed, [key]: !revealed[key] };
+  }
+
   async function setVerdict(id: string, value: string) {
-    const current = session?.verdicts[id]?.value ?? '';
+    const current = verdicts[id]?.value ?? '';
     const next = current === value ? '' : value;
     try {
-      const v = await UATService.SetVerdict(id, next, session?.verdicts[id]?.note ?? '');
-      if (!session) return;
-      const map = { ...session.verdicts };
+      const v = await UATService.SetVerdict(id, next, verdicts[id]?.note ?? '');
+      const map = { ...verdicts };
       if (next === '') delete map[id];
       else if (v) map[id] = v;
-      session.verdicts = map;
+      verdicts = map;
     } catch (e) {
       errorMsg = shortError(e);
     }
@@ -441,10 +555,79 @@
                   <span class="pv-sn">Skenario {ci + 1}</span>
                   <span class="pv-sname">{chain.Name}</span>
                   <span class="rule"></span>
+                  <button class="chainrun" onclick={() => runChain(ci)}>
+                    <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 4l14 8-14 8z" /></svg>
+                    Jalankan chain
+                  </button>
                 </div>
+
+                {#if Object.keys(chain.Params ?? {}).length > 0}
+                  <div class="cparams">
+                    <div class="cparams-h">
+                      Parameter chain<span class="lockp">diisi sebelum run</span>
+                    </div>
+                    <div class="cpgrid">
+                      {#each Object.entries(chain.Params ?? {}) as [k, decl]}
+                        {@const pkey = `${chain.Name}.${k}`}
+                        {@const cur = paramValue(chain.Name, k, decl?.Default ?? '')}
+                        <div class="cpfield">
+                          <label for={`cp-${ci}-${k}`}>
+                            {k}{#if decl?.Required}<span class="req">*</span>{/if}
+                            <span class="cptype">{decl?.Type ?? 'text'}</span>
+                          </label>
+                          {#if decl?.Type === 'select'}
+                            <select
+                              id={`cp-${ci}-${k}`}
+                              class="cpin"
+                              value={String(cur)}
+                              onchange={(e) => setParam(chain.Name, k, (e.target as HTMLSelectElement).value)}>
+                              {#each decl.Options ?? [] as o}
+                                <option value={o}>{o}</option>
+                              {/each}
+                            </select>
+                          {:else if decl?.Type === 'boolean'}
+                            <div class="boolrow">
+                              <button
+                                class="toggle"
+                                class:on={!!cur}
+                                aria-pressed={!!cur}
+                                onclick={() => setParam(chain.Name, k, !cur)}
+                                aria-label={`Toggle ${k}`}></button>
+                              <span>{cur ? 'aktif' : 'nonaktif'}</span>
+                            </div>
+                          {:else if decl?.Type === 'password'}
+                            <div class="pwwrap">
+                              <input
+                                id={`cp-${ci}-${k}`}
+                                class="cpin"
+                                type={revealed[pkey] ? 'text' : 'password'}
+                                value={String(cur ?? '')}
+                                oninput={(e) => setParam(chain.Name, k, (e.target as HTMLInputElement).value)} />
+                              <button class="pwtoggle" onclick={() => toggleReveal(pkey)}>
+                                {revealed[pkey] ? 'tutup' : 'lihat'}
+                              </button>
+                            </div>
+                          {:else}
+                            <input
+                              id={`cp-${ci}-${k}`}
+                              class="cpin"
+                              type="text"
+                              inputmode={decl?.Type === 'number' ? 'numeric' : undefined}
+                              value={String(cur ?? '')}
+                              oninput={(e) => setParam(chain.Name, k, (e.target as HTMLInputElement).value)} />
+                          {/if}
+                          {#if decl?.Description}
+                            <div class="cpdesc">{decl.Description}</div>
+                          {/if}
+                        </div>
+                      {/each}
+                    </div>
+                  </div>
+                {/if}
+
                 {#each chain.Tests as t}
-                  {@const actual = session.actuals[t.ID]}
-                  {@const verdict = session.verdicts[t.ID]}
+                  {@const actual = actuals[t.ID]}
+                  {@const verdict = verdicts[t.ID]}
                   <div class="rc v-{verdictLabel(verdict)}">
                     <div class="rc-h">
                       <span class="pv-id">{t.ID}</span>
@@ -490,28 +673,96 @@
 
         <div class="gutter gh"></div>
 
-        <!-- log panel placeholder for Step 3 -->
+        <!-- log panel -->
         <section class="pane runlog">
           <div class="panehead loghead">
             <span class="plabel dim">Log</span>
-            <button class="logclear" disabled>Bersihkan</button>
+            <button class="logclear" onclick={clearLog}>Bersihkan</button>
           </div>
-          <div class="pane-body logbody">
-            <div class="logempty">Log streaming masuk di Step 3.</div>
+          <div class="pane-body logbody" bind:this={logBody}>
+            {#if logLines.length === 0}
+              <div class="logempty">Belum ada aktivitas. Jalankan test untuk melihat log.</div>
+            {:else}
+              {#each logLines as line}
+                <div class="logline {line.cls ?? ''}">
+                  <span class="lt">{line.at}</span>{@html line.html}
+                </div>
+              {/each}
+            {/if}
           </div>
         </section>
       </div>
 
       <div class="gutter gv"></div>
 
-      <!-- vars inspector placeholder for Step 3 -->
+      <!-- vars inspector -->
       <aside class="pane vars">
         <div class="panehead"><span class="plabel">Variabel</span></div>
         <div class="pane-body varbody">
-          <div class="placeholder">
-            <div class="placeholder-title">Inspector variabel</div>
-            <div class="placeholder-desc">Global, vars chain, params masuk di Step 3.</div>
+          <!-- global -->
+          <div class="vgroup">
+            <div class="vgroup-h">
+              global<span class="scope lock">terkunci</span>
+            </div>
+            {#if session?.spec?.Config?.Global && Object.keys(session.spec.Config.Global).length > 0}
+              {#each Object.entries(session.spec.Config.Global) as [k, decl]}
+                {@const gkey = `global.${k}`}
+                {@const shown = decl?.Sensitive && !revealed[gkey] ? '••••••••' : String(decl?.Default ?? '')}
+                <div class="vrow">
+                  <span class="vkey">{k}</span>
+                  <div style="flex:1">
+                    <div class="vval locked">{shown}</div>
+                    {#if decl?.Description}
+                      <div class="vdesc">{decl.Description}</div>
+                    {/if}
+                  </div>
+                  {#if decl?.Sensitive}
+                    <button class="reveal" onclick={() => toggleReveal(gkey)}>
+                      {revealed[gkey] ? 'tutup' : 'lihat'}
+                    </button>
+                  {/if}
+                </div>
+              {/each}
+            {:else}
+              <div class="vempty">Belum ada global.</div>
+            {/if}
           </div>
+
+          <!-- vars chain -->
+          <div class="vgroup">
+            <div class="vgroup-h">
+              vars chain<span class="scope">{activeChain}</span>
+            </div>
+            {#if Object.keys(liveVars).length === 0}
+              <div class="vempty">Muncul saat test dijalankan.</div>
+            {:else}
+              {#each Object.entries(liveVars) as [k, v]}
+                <div class="vrow">
+                  <span class="vkey">{k}</span>
+                  <div style="flex:1"><div class="vval">{v}</div></div>
+                </div>
+              {/each}
+            {/if}
+          </div>
+
+          <!-- params (of active chain) -->
+          {#if session?.spec?.Chains}
+            {@const active = session.spec.Chains.find((c) => c.Name === activeChain)}
+            {#if active && Object.keys(active.Params ?? {}).length > 0}
+              <div class="vgroup">
+                <div class="vgroup-h">
+                  params<span class="scope">{active.Name}</span>
+                </div>
+                {#each Object.entries(active.Params ?? {}) as [k, decl]}
+                  {@const cur = paramValue(active.Name, k, decl?.Default ?? '')}
+                  <div class="vrow">
+                    <span class="vkey">{k}</span>
+                    <div style="flex:1"><div class="vval">{String(cur ?? '')}</div></div>
+                  </div>
+                {/each}
+              </div>
+            {/if}
+          {/if}
         </div>
       </aside>
     </div>
@@ -1415,6 +1666,238 @@
   }
   :global(.code .cp) {
     color: #8a949c;
+  }
+
+  /* ================= CHAIN PARAMS ================= */
+  .cparams {
+    border: 1px solid var(--border);
+    border-radius: 9px;
+    background: var(--panel);
+    padding: 12px 14px;
+    margin-bottom: 11px;
+  }
+  .cparams-h {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-size: 10px;
+    letter-spacing: 0.12em;
+    text-transform: uppercase;
+    color: var(--dim);
+    font-weight: 600;
+    margin-bottom: 11px;
+  }
+  .cparams-h .lockp {
+    margin-left: auto;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 10px;
+    letter-spacing: 0;
+    text-transform: none;
+    color: var(--faint);
+  }
+  .cpgrid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+    gap: 11px;
+  }
+  .cpfield label {
+    display: flex;
+    align-items: center;
+    font-size: 10.5px;
+    letter-spacing: 0.02em;
+    color: var(--dim);
+    margin-bottom: 4px;
+  }
+  .cpfield .req {
+    color: var(--fail);
+    margin-left: 2px;
+  }
+  .cptype {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 8.5px;
+    color: var(--faint);
+    margin-left: auto;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .cpin {
+    width: 100%;
+    background: #fff;
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 7px 9px;
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 12px;
+    color: var(--text);
+  }
+  .cpin:focus {
+    outline: 2px solid var(--accent);
+    outline-offset: 1px;
+  }
+  .cpdesc {
+    font-size: 10px;
+    color: var(--faint);
+    margin-top: 3px;
+  }
+  .pwwrap {
+    display: flex;
+    gap: 6px;
+  }
+  .pwwrap .cpin {
+    flex: 1;
+  }
+  .pwtoggle {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--accent-deep);
+    border: 1px solid var(--border);
+    border-radius: 6px;
+    padding: 0 9px;
+    background: #fff;
+  }
+  .pwtoggle:hover {
+    border-color: var(--accent);
+  }
+  .boolrow {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 5px 0;
+  }
+  .boolrow span {
+    font-size: 12px;
+    color: var(--dim);
+  }
+  .toggle {
+    width: 38px;
+    height: 22px;
+    border-radius: 20px;
+    background: var(--border);
+    position: relative;
+    transition: 0.15s;
+    flex-shrink: 0;
+    border: none;
+  }
+  .toggle.on {
+    background: var(--accent);
+  }
+  .toggle::after {
+    content: '';
+    position: absolute;
+    top: 2px;
+    left: 2px;
+    width: 18px;
+    height: 18px;
+    border-radius: 50%;
+    background: #fff;
+    transition: 0.15s;
+    box-shadow: 0 1px 2px rgba(0, 0, 0, 0.2);
+  }
+  .toggle.on::after {
+    transform: translateX(16px);
+  }
+
+  /* ================= LOG LINES ================= */
+  .logline {
+    white-space: pre-wrap;
+  }
+  .logline :global(b) {
+    color: var(--on-dark);
+    font-weight: 500;
+  }
+  .logline .lt {
+    color: #a6ada6;
+    margin-right: 8px;
+  }
+  .logline.dim {
+    color: var(--on-dark-faint);
+  }
+  .logline.accent {
+    color: var(--syn-var, #b0417f);
+  }
+
+  /* ================= VARS INSPECTOR ================= */
+  .varbody {
+    padding: 6px 12px 30px;
+  }
+  .vgroup {
+    margin-top: 14px;
+  }
+  .vgroup-h {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 10px;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: var(--faint);
+    font-weight: 600;
+    margin-bottom: 7px;
+  }
+  .vgroup-h .scope {
+    margin-left: auto;
+    font-family: 'IBM Plex Mono', monospace;
+    letter-spacing: 0;
+    text-transform: none;
+    font-size: 10px;
+    color: var(--accent-deep);
+    background: var(--accent-bg);
+    padding: 1px 6px;
+    border-radius: 4px;
+  }
+  .vgroup-h .scope.lock {
+    color: var(--dim);
+    background: var(--idle-bg);
+  }
+  .vrow {
+    display: flex;
+    align-items: baseline;
+    gap: 8px;
+    padding: 5px 0;
+    border-bottom: 1px solid var(--border-2);
+  }
+  .vrow:last-child {
+    border-bottom: none;
+  }
+  .vkey {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    color: var(--dim);
+    flex-shrink: 0;
+    min-width: 72px;
+  }
+  .vval {
+    font-family: 'IBM Plex Mono', monospace;
+    font-size: 11.5px;
+    color: var(--text);
+    word-break: break-all;
+  }
+  .vval.locked {
+    color: var(--dim);
+  }
+  .vdesc {
+    font-size: 10.5px;
+    color: var(--faint);
+    line-height: 1.3;
+    margin-top: 1px;
+  }
+  .reveal {
+    flex-shrink: 0;
+    font-size: 10px;
+    color: var(--accent-deep);
+    border: 1px solid var(--border);
+    border-radius: 4px;
+    padding: 1px 6px;
+    background: #fff;
+  }
+  .reveal:hover {
+    border-color: var(--accent);
+  }
+  .vempty {
+    font-size: 11.5px;
+    color: var(--faint);
+    font-style: italic;
+    padding: 8px 0;
   }
 
   /* Preview card as button (jump-to-edit) */
