@@ -101,6 +101,13 @@ func hydrateHTTPConfig(n ast.Node, out *model.HTTPConfig) *ParseError {
 // --- inputs (global / chain params / test params / vars) ---------------
 
 func hydrateInputs(n ast.Node, pathPrefix string) (map[string]model.Input, *ParseError) {
+	// A null/absent mapping is legitimate — plan §14 New template writes
+	// `global:` with no children, and a user can drop `params: ` on a
+	// chain the same way. Return an empty map so downstream code can
+	// still range/lookup safely.
+	if isNull(n) {
+		return map[string]model.Input{}, nil
+	}
 	m, ok := n.(*ast.MappingNode)
 	if !ok {
 		return nil, parseErrAt(n, pathPrefix, "expected a mapping of input declarations")
@@ -212,6 +219,11 @@ func hydrateChain(n ast.Node, idx int) (model.Chain, *ParseError) {
 // --- tests -------------------------------------------------------------
 
 func hydrateTests(n ast.Node, chainPath string) ([]model.Test, *ParseError) {
+	// Empty (null) tests block is allowed — the New-project template
+	// (plan §14) starts with a chain that has no tests yet.
+	if isNull(n) {
+		return []model.Test{}, nil
+	}
 	s, ok := n.(*ast.SequenceNode)
 	if !ok {
 		return nil, parseErrAt(n, chainPath+".tests", "tests must be a sequence")
@@ -433,6 +445,17 @@ func scalarValue(n ast.Node) any {
 		return literalText(v)
 	}
 	return nil
+}
+
+// isNull reports whether n represents a null / absent scalar. Used
+// by hydrate helpers that accept optional block-style empty children
+// (e.g. `global:` with nothing under it — see the New-project template).
+func isNull(n ast.Node) bool {
+	if n == nil {
+		return true
+	}
+	_, ok := n.(*ast.NullNode)
+	return ok
 }
 
 // anyValue is scalarValue for scalars, plus best-effort structural

@@ -2,8 +2,10 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"os"
 	"path/filepath"
 	"sync"
 	"time"
@@ -13,22 +15,24 @@ import (
 	"github.com/alphanusa/uatron/internal/engine"
 	"github.com/alphanusa/uatron/internal/environment"
 	"github.com/alphanusa/uatron/internal/model"
+	"github.com/alphanusa/uatron/internal/recent"
 	"github.com/alphanusa/uatron/internal/watcher"
 	"github.com/alphanusa/uatron/internal/yamlstore"
 )
 
-// EventUATChanged is the Wails event name emitted when the currently
-// watched uat.yml is modified on disk. Keeping it a package constant so
-// registrator (main.go) and emitter (this file) stay in sync.
-const EventUATChanged = "uat:changed"
+// osStat and osWriteFile are aliased so NewProject reads cleanly and
+// (should we ever need to) the calls are trivially swappable in tests.
+var (
+	osStat      = os.Stat
+	osWriteFile = os.WriteFile
+)
 
-// EventRunLog carries per-phase log entries out of the engine so the
-// Run UI's Log panel can stream them.
-const EventRunLog = "run:log"
-
-// EventEnvChanged fires whenever the active environment or its stored
-// values change so the frontend can refresh SessionState without polling.
-const EventEnvChanged = "env:changed"
+// Event names used across main.go (register) and app.go (emit).
+const (
+	EventUATChanged = "uat:changed"
+	EventRunLog     = "run:log"
+	EventEnvChanged = "env:changed"
+)
 
 // EnvView is the Wails-serializable snapshot of one environment.
 type EnvView struct {
@@ -62,57 +66,58 @@ type LogEvent struct {
 	TS         int64  `json:"ts"`
 }
 
-// Verdict is the human's rating of a single test run. Value is one of
-// "" (empty — not yet judged), "pass", "failed", "skip". Note is free
-// text. At is set by the AppService when the verdict is stored so the
-// UI can show "just updated" or sort chronologically.
+// Verdict is the human's rating of one test run.
 type Verdict struct {
 	Value string    `json:"value"`
 	Note  string    `json:"note"`
 	At    time.Time `json:"at"`
 }
 
-// SessionState is the snapshot the frontend uses to seed the Run UI on
-// mount (mode toggle Preview→Run). Fields are keyed by chain/test index
-// to keep JSON parseable without post-processing.
+// RecentFile mirrors recent.Entry for JSON-friendly wire shape.
+type RecentFile struct {
+	Path     string    `json:"path"`
+	OpenedAt time.Time `json:"opened_at"`
+}
+
+// SessionState is the snapshot the frontend uses to seed the UI on
+// mount and to re-hydrate after events like env:changed.
 type SessionState struct {
-	ChainParams map[int]map[string]any  `json:"chain_params"`
-	Verdicts    map[int]map[int]Verdict `json:"verdicts"`
-	Vars        map[int]map[string]any  `json:"vars"`
-	Global      map[string]any          `json:"global"`
-	EnvName     string                  `json:"env_name"`
-	EnvID       string                  `json:"env_id"`
-	Envs        []EnvView               `json:"envs"`
-	GlobalDecl  map[string]model.Input  `json:"global_decl"`
+	ChainParams map[int]map[string]any          `json:"chain_params"`
+	Verdicts    map[int]map[int]Verdict         `json:"verdicts"`
+	Vars        map[int]map[string]any          `json:"vars"`
+	Reports     map[int]map[int]json.RawMessage `json:"reports"`
+	Global      map[string]any                  `json:"global"`
+	EnvName     string                          `json:"env_name"`
+	EnvID       string                          `json:"env_id"`
+	Envs        []EnvView                       `json:"envs"`
+	GlobalDecl  map[string]model.Input          `json:"global_decl"`
+	Dirty       bool                            `json:"dirty"`
+	CachedIn    environment.CacheLocation       `json:"cached_in"`
+	Path        string                          `json:"path"`
 }
 
 // AppService binds Go methods callable from the frontend via Wails.
-// Keep it thin: each method delegates to internal packages so the
-// boundary between UI and engine stays clear.
 type AppService struct {
 	mu          sync.Mutex
 	watcher     *watcher.Watcher
 	watchedPath string
 
-	// Loaded document + engine. Rebuilt on every successful LoadYAML
-	// and every time the active environment changes.
 	doc  *yamlstore.Doc
 	envs *environment.Store
 	eng  *engine.Engine
 
-	// Verdicts are keyed [chainIdx][testIdx]. In-memory only for Step 8;
-	// persistence to env cache lands in Step 10.
-	verdicts map[int]map[int]Verdict
+	// verdicts + lastReports mirror what's persisted in the active env
+	// so SessionState can return them without hitting the store.
+	// They're re-hydrated at LoadYAML / SetActiveEnv time.
+	verdicts    map[int]map[int]Verdict
+	lastReports map[int]map[int]json.RawMessage
 }
 
-func (a *AppService) Ping() string {
-	return "pong"
-}
+func (a *AppService) Ping() string { return "pong" }
 
 // LoadResult is what the frontend gets from LoadYAML — either a parsed
 // document with lint findings, or a ParseError with line/col pointing at
-// the bad token. Success and hard-failure are mutually exclusive: on
-// success Error is nil; on hard failure Model/Source are nil.
+// the bad token.
 type LoadResult struct {
 	Path   string                `json:"path"`
 	Model  *model.Config         `json:"model,omitempty"`
@@ -121,12 +126,10 @@ type LoadResult struct {
 	Error  *yamlstore.ParseError `json:"error,omitempty"`
 }
 
-// LoadYAML reads a uat.yml from disk, parses it via yamlstore, and
-// returns the model + source + lint issues. Parse failures come back in
-// Error rather than as a Go error so the UI can render position info.
-// On success, it also boots/refreshes the env store (Step 9) and
-// rebuilds the engine so subsequent Run* calls see the current model
-// with the active env's Global values.
+// LoadYAML reads a uat.yml from disk, parses it, boots/refreshes the
+// env store, rebuilds the engine with the active env's Global +
+// hydrated verdicts / chain params / last reports / chain vars from
+// the env cache, and remembers the path in the recent-files list.
 func (a *AppService) LoadYAML(path string) *LoadResult {
 	res := &LoadResult{Path: path, Lint: []yamlstore.LintIssue{}}
 	doc, err := yamlstore.Open(path)
@@ -146,14 +149,10 @@ func (a *AppService) LoadYAML(path string) *LoadResult {
 	defer a.mu.Unlock()
 	a.doc = doc
 
-	// Boot or refresh the env store. If the yaml moved to a new dir we
-	// start a new store; otherwise Reseed applies key drift.
 	decl := doc.Model().Config.Global
 	if a.envs == nil || !sameDir(a.watchedPath, path) {
 		store, err := environment.Open(path, decl)
 		if err != nil {
-			// Env system failure shouldn't kill parse — surface a lint-
-			// style warning through Error and continue.
 			res.Error = &yamlstore.ParseError{
 				Path:   path,
 				Reason: "environment: " + err.Error(),
@@ -166,12 +165,14 @@ func (a *AppService) LoadYAML(path string) *LoadResult {
 	}
 
 	a.rebuildEngineLocked()
-	a.verdicts = map[int]map[int]Verdict{}
+	a.hydrateSessionFromEnvLocked()
+
+	// Remember this open in the recent-files list — best-effort, never
+	// blocks or fails the load.
+	go func(p string) { _ = recent.Remember(p) }(path)
 	return res
 }
 
-// sameDir reports whether the two paths sit in the same directory.
-// Used to decide whether to reuse the existing env store.
 func sameDir(a, b string) bool {
 	if a == "" || b == "" {
 		return false
@@ -202,6 +203,53 @@ func (a *AppService) rebuildEngineLocked() {
 	})
 }
 
+// hydrateSessionFromEnvLocked pulls verdicts / chain params / chain
+// vars / last reports out of the active env cache into engine + local
+// mirrors so the UI reflects persisted state after boot. Caller must
+// hold a.mu.
+func (a *AppService) hydrateSessionFromEnvLocked() {
+	a.verdicts = map[int]map[int]Verdict{}
+	a.lastReports = map[int]map[int]json.RawMessage{}
+	if a.envs == nil || a.eng == nil {
+		return
+	}
+	act := a.envs.Active()
+	if act == nil {
+		return
+	}
+	// Verdicts.
+	for ci, m := range act.Verdicts {
+		nm := make(map[int]Verdict, len(m))
+		for ti, v := range m {
+			nm[ti] = Verdict{Value: v.Value, Note: v.Note, At: v.At}
+		}
+		a.verdicts[ci] = nm
+	}
+	// Chain params overrides — seed engine so the next Run picks them up.
+	for ci, m := range act.ChainParams {
+		for name, value := range m {
+			a.eng.SetChainParamOverride(ci, name, value)
+		}
+	}
+	// Chain vars snapshot — restore so Run-from-here reuses tokens.
+	for ci, v := range act.Vars {
+		a.eng.SeedChainVars(ci, v)
+	}
+	// Last reports (raw JSON blobs — Frontend renders them via same
+	// TestReport shape).
+	for ci, m := range act.LastReports {
+		nm := make(map[int]json.RawMessage, len(m))
+		for ti, blob := range m {
+			// Defensive copy so future mutations of the underlying env
+			// slice don't leak into our mirror.
+			b := make(json.RawMessage, len(blob))
+			copy(b, blob)
+			nm[ti] = b
+		}
+		a.lastReports[ci] = nm
+	}
+}
+
 func cloneAnyMap(m map[string]any) map[string]any {
 	if m == nil {
 		return map[string]any{}
@@ -220,8 +268,7 @@ func emitEnvChanged(view EnvView) {
 }
 
 // WatchYAML starts watching a uat.yml file and emits EventUATChanged
-// whenever it changes on disk. Replaces any previously started watcher —
-// the UI is expected to watch exactly one file at a time.
+// whenever it changes on disk.
 func (a *AppService) WatchYAML(path string) error {
 	if path == "" {
 		return errors.New("path required")
@@ -245,8 +292,7 @@ func (a *AppService) WatchYAML(path string) error {
 	return nil
 }
 
-// UnwatchYAML stops the current watcher, if any. Safe to call even when
-// no watcher is running.
+// UnwatchYAML stops the current watcher if any.
 func (a *AppService) UnwatchYAML() error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -259,10 +305,7 @@ func (a *AppService) UnwatchYAML() error {
 	return err
 }
 
-// SessionState returns the current Run-UI seed: chain-param overrides,
-// verdicts, per-chain vars, the active env's global map, and the env
-// name. Empty maps are returned when nothing is loaded — the frontend
-// should still be able to render (empty state).
+// SessionState returns the current UI seed.
 func (a *AppService) SessionState() *SessionState {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -270,21 +313,33 @@ func (a *AppService) SessionState() *SessionState {
 		ChainParams: map[int]map[string]any{},
 		Verdicts:    map[int]map[int]Verdict{},
 		Vars:        map[int]map[string]any{},
+		Reports:     map[int]map[int]json.RawMessage{},
 		Global:      map[string]any{},
 		EnvName:     "default",
 		Envs:        []EnvView{},
 		GlobalDecl:  map[string]model.Input{},
+		CachedIn:    environment.CacheInProject,
 	}
 	if a.eng == nil {
 		return state
 	}
-	// Copy verdicts.
+	// Verdicts mirror.
 	for ci, m := range a.verdicts {
 		nm := make(map[int]Verdict, len(m))
 		for ti, v := range m {
 			nm[ti] = v
 		}
 		state.Verdicts[ci] = nm
+	}
+	// Last reports mirror.
+	for ci, m := range a.lastReports {
+		nm := make(map[int]json.RawMessage, len(m))
+		for ti, blob := range m {
+			b := make(json.RawMessage, len(blob))
+			copy(b, blob)
+			nm[ti] = b
+		}
+		state.Reports[ci] = nm
 	}
 	if a.doc != nil {
 		cfg := a.doc.Model()
@@ -295,10 +350,13 @@ func (a *AppService) SessionState() *SessionState {
 				state.ChainParams[ci] = a.eng.ChainParamOverrides(ci)
 			}
 		}
+		state.Path = a.doc.Path()
+		state.Dirty = a.doc.IsDirty()
 	}
 	if a.envs != nil {
 		state.Envs = toEnvViews(a.envs.List())
 		state.EnvID = a.envs.ActiveID()
+		state.CachedIn = a.envs.Location()
 		if act := a.envs.Active(); act != nil {
 			state.EnvName = act.Name
 			state.Global = cloneAnyMap(act.Global)
@@ -307,9 +365,8 @@ func (a *AppService) SessionState() *SessionState {
 	return state
 }
 
-// --- Environment methods --------------------------------------------------
+// --- Environment methods ---------------------------------------------------
 
-// Environments returns the list of environments (default first).
 func (a *AppService) Environments() []EnvView {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -319,7 +376,6 @@ func (a *AppService) Environments() []EnvView {
 	return toEnvViews(a.envs.List())
 }
 
-// ActiveEnvID returns the active env's stable id.
 func (a *AppService) ActiveEnvID() string {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -329,9 +385,8 @@ func (a *AppService) ActiveEnvID() string {
 	return a.envs.ActiveID()
 }
 
-// SetActiveEnv switches env; rebuilds the engine so ${global.X}
-// resolves from the newly active env's values. Chain vars reset —
-// tokens/state from env A shouldn't leak into env B.
+// SetActiveEnv switches env; rebuilds engine + re-hydrates persisted
+// state (each env has its own verdicts/params/reports).
 func (a *AppService) SetActiveEnv(id string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -342,12 +397,11 @@ func (a *AppService) SetActiveEnv(id string) error {
 		return err
 	}
 	a.rebuildEngineLocked()
+	a.hydrateSessionFromEnvLocked()
 	emitEnvChanged(toEnvView(a.envs.Active()))
 	return nil
 }
 
-// CreateEnv adds a new environment seeded from current yaml global
-// defaults.
 func (a *AppService) CreateEnv(name string) (*EnvView, error) {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -363,7 +417,6 @@ func (a *AppService) CreateEnv(name string) (*EnvView, error) {
 	return &view, nil
 }
 
-// RenameEnv renames an env; ID + cache filename stay stable.
 func (a *AppService) RenameEnv(id, name string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -377,8 +430,6 @@ func (a *AppService) RenameEnv(id, name string) error {
 	return nil
 }
 
-// DeleteEnv drops an env; if it was the last, a fresh default is
-// recreated. Engine rebuilds if the active env changed.
 func (a *AppService) DeleteEnv(id string) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -391,13 +442,12 @@ func (a *AppService) DeleteEnv(id string) error {
 	}
 	if a.envs.ActiveID() != prevActive {
 		a.rebuildEngineLocked()
+		a.hydrateSessionFromEnvLocked()
 	}
 	emitEnvChanged(toEnvView(a.envs.Active()))
 	return nil
 }
 
-// SetEnvGlobal writes one global value for env id and, when the
-// active env changes, rebuilds the engine so the next Run picks it up.
 func (a *AppService) SetEnvGlobal(id, key string, value any) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
@@ -414,45 +464,44 @@ func (a *AppService) SetEnvGlobal(id, key string, value any) error {
 	return nil
 }
 
-// SetChainParam records a form-supplied override for a chain-scope
-// param. The value flows into the next Run* through mergeParams.
+// --- Chain params + verdict (now persisted to env cache) ------------------
+
 func (a *AppService) SetChainParam(chainIdx int, name string, value any) error {
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.eng == nil {
+	if a.eng == nil || a.envs == nil {
 		return errors.New("no document loaded")
 	}
 	if name == "" {
 		return errors.New("param name required")
 	}
 	a.eng.SetChainParamOverride(chainIdx, name, value)
-	return nil
+	return a.envs.SetChainParamOverride(a.envs.ActiveID(), chainIdx, name, value)
 }
 
-// SetVerdict stores the tester's rating for a single test. An empty
-// value clears the entry so it renders as "belum dinilai" again.
 func (a *AppService) SetVerdict(chainIdx, testIdx int, value, note string) error {
 	if !isValidVerdict(value) {
 		return fmt.Errorf("verdict %q not in {pass,failed,skip,\"\"}", value)
 	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
-	if a.eng == nil {
+	if a.eng == nil || a.envs == nil {
 		return errors.New("no document loaded")
 	}
 	if value == "" && note == "" {
 		if m, ok := a.verdicts[chainIdx]; ok {
 			delete(m, testIdx)
 		}
-		return nil
+	} else {
+		m, ok := a.verdicts[chainIdx]
+		if !ok {
+			m = map[int]Verdict{}
+			a.verdicts[chainIdx] = m
+		}
+		m[testIdx] = Verdict{Value: value, Note: note, At: time.Now().UTC()}
 	}
-	m, ok := a.verdicts[chainIdx]
-	if !ok {
-		m = map[int]Verdict{}
-		a.verdicts[chainIdx] = m
-	}
-	m[testIdx] = Verdict{Value: value, Note: note, At: time.Now()}
-	return nil
+	entry := environment.VerdictEntry{Value: value, Note: note, At: time.Now().UTC()}
+	return a.envs.SetVerdict(a.envs.ActiveID(), chainIdx, testIdx, entry)
 }
 
 func isValidVerdict(v string) bool {
@@ -463,7 +512,8 @@ func isValidVerdict(v string) bool {
 	return false
 }
 
-// RunTest executes one test inside its chain, keeping vars around.
+// --- Run methods (persist reports + vars snapshot after each run) ---------
+
 func (a *AppService) RunTest(chainIdx, testIdx int) *engine.TestReport {
 	a.mu.Lock()
 	e := a.eng
@@ -471,10 +521,12 @@ func (a *AppService) RunTest(chainIdx, testIdx int) *engine.TestReport {
 	if e == nil {
 		return nil
 	}
-	return e.RunTest(context.Background(), chainIdx, testIdx)
+	rep := e.RunTest(context.Background(), chainIdx, testIdx)
+	a.persistTestOutcome(chainIdx, testIdx, rep)
+	a.persistChainVars(chainIdx)
+	return rep
 }
 
-// RunChain resets the chain's vars then runs every test in order.
 func (a *AppService) RunChain(chainIdx int) *engine.ChainReport {
 	a.mu.Lock()
 	e := a.eng
@@ -482,10 +534,16 @@ func (a *AppService) RunChain(chainIdx int) *engine.ChainReport {
 	if e == nil {
 		return nil
 	}
-	return e.RunChain(context.Background(), chainIdx)
+	rep := e.RunChain(context.Background(), chainIdx)
+	if rep != nil {
+		for _, t := range rep.Tests {
+			a.persistTestOutcome(t.ChainIndex, t.TestIndex, t)
+		}
+		a.persistChainVars(chainIdx)
+	}
+	return rep
 }
 
-// RunFrom keeps existing vars and starts at testIdx.
 func (a *AppService) RunFrom(chainIdx, testIdx int) *engine.ChainReport {
 	a.mu.Lock()
 	e := a.eng
@@ -493,10 +551,16 @@ func (a *AppService) RunFrom(chainIdx, testIdx int) *engine.ChainReport {
 	if e == nil {
 		return nil
 	}
-	return e.RunFrom(context.Background(), chainIdx, testIdx)
+	rep := e.RunFrom(context.Background(), chainIdx, testIdx)
+	if rep != nil {
+		for _, t := range rep.Tests {
+			a.persistTestOutcome(t.ChainIndex, t.TestIndex, t)
+		}
+		a.persistChainVars(chainIdx)
+	}
+	return rep
 }
 
-// RunAll resets every chain then runs them in order.
 func (a *AppService) RunAll() *engine.RunReport {
 	a.mu.Lock()
 	e := a.eng
@@ -504,31 +568,183 @@ func (a *AppService) RunAll() *engine.RunReport {
 	if e == nil {
 		return nil
 	}
-	return e.RunAll(context.Background())
+	rep := e.RunAll(context.Background())
+	if rep != nil {
+		for _, chain := range rep.Chains {
+			for _, t := range chain.Tests {
+				a.persistTestOutcome(t.ChainIndex, t.TestIndex, t)
+			}
+			a.persistChainVars(chain.ChainIndex)
+		}
+	}
+	return rep
 }
 
-// ResetChain wipes a chain's vars without running anything.
 func (a *AppService) ResetChain(chainIdx int) {
 	a.mu.Lock()
-	e := a.eng
-	a.mu.Unlock()
-	if e != nil {
-		e.ResetChain(chainIdx)
+	defer a.mu.Unlock()
+	if a.eng == nil || a.envs == nil {
+		return
 	}
+	a.eng.ResetChain(chainIdx)
+	a.eng.ResetChainParamOverrides(chainIdx)
+	_ = a.envs.ClearChainParamOverrides(a.envs.ActiveID(), chainIdx)
+	_ = a.envs.StoreVarsSnapshot(a.envs.ActiveID(), chainIdx, nil)
 }
 
-// ResetAll wipes vars for every chain.
 func (a *AppService) ResetAll() {
 	a.mu.Lock()
-	e := a.eng
-	a.mu.Unlock()
-	if e != nil {
-		e.ResetAll()
+	defer a.mu.Unlock()
+	if a.eng == nil || a.envs == nil {
+		return
+	}
+	a.eng.ResetAll()
+	if a.doc != nil {
+		for ci := range a.doc.Model().Chains {
+			a.eng.ResetChainParamOverrides(ci)
+			_ = a.envs.ClearChainParamOverrides(a.envs.ActiveID(), ci)
+			_ = a.envs.StoreVarsSnapshot(a.envs.ActiveID(), ci, nil)
+		}
 	}
 }
 
-// wailsLogger fans engine log calls to the Wails event bus as
-// EventRunLog. Kept private to app.go so the engine stays Wails-free.
+// persistTestOutcome mirrors a report into the in-memory cache and the
+// active env cache. Called after each Run* so verdict-worthy runs
+// survive restarts.
+func (a *AppService) persistTestOutcome(ci, ti int, rep *engine.TestReport) {
+	if rep == nil {
+		return
+	}
+	blob, err := json.Marshal(rep)
+	if err != nil {
+		return
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.lastReports == nil {
+		a.lastReports = map[int]map[int]json.RawMessage{}
+	}
+	if a.lastReports[ci] == nil {
+		a.lastReports[ci] = map[int]json.RawMessage{}
+	}
+	a.lastReports[ci][ti] = blob
+	if a.envs != nil {
+		_ = a.envs.StoreReport(a.envs.ActiveID(), ci, ti, blob)
+	}
+}
+
+func (a *AppService) persistChainVars(ci int) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.eng == nil || a.envs == nil {
+		return
+	}
+	_ = a.envs.StoreVarsSnapshot(a.envs.ActiveID(), ci, a.eng.VarsOf(ci))
+}
+
+// blankTemplate is the minimal yaml a New project starts from. Values
+// use block-style empty scalars so goccy parse + lint pass; the Build
+// editor (Step 11) will actually populate it.
+const blankTemplate = `version: "1"
+name: UAT baru
+config:
+  http:
+    timeout: 30s
+  global:
+chains:
+  - name: skenario 1
+    tests:
+`
+
+// NewProject writes a minimal template yml to path (if it doesn't
+// already exist) and loads it. Returns the same LoadResult LoadYAML
+// would produce so the frontend can display parse errors uniformly.
+func (a *AppService) NewProject(path string) *LoadResult {
+	if path == "" {
+		return &LoadResult{
+			Path: path,
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Path:   path,
+				Reason: "path kosong",
+			},
+		}
+	}
+	// Refuse to clobber an existing file — user should Open instead.
+	if _, err := osStat(path); err == nil {
+		return &LoadResult{
+			Path: path,
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Path:   path,
+				Reason: "file sudah ada — gunakan Open",
+			},
+		}
+	}
+	if err := osWriteFile(path, []byte(blankTemplate), 0o644); err != nil {
+		return &LoadResult{
+			Path: path,
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Path:   path,
+				Reason: "gagal menulis template: " + err.Error(),
+			},
+		}
+	}
+	return a.LoadYAML(path)
+}
+
+// --- YAML save / dirty ----------------------------------------------------
+
+func (a *AppService) SaveYAML() error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errors.New("no document loaded")
+	}
+	return a.doc.Save()
+}
+
+func (a *AppService) SaveYAMLAs(path string) error {
+	if path == "" {
+		return errors.New("path required")
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errors.New("no document loaded")
+	}
+	return a.doc.SaveAs(path)
+}
+
+func (a *AppService) DocDirty() bool {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return false
+	}
+	return a.doc.IsDirty()
+}
+
+// --- Recent files ---------------------------------------------------------
+
+func (a *AppService) RecentFiles() []RecentFile {
+	entries, err := recent.Load()
+	if err != nil {
+		return []RecentFile{}
+	}
+	out := make([]RecentFile, 0, len(entries))
+	for _, e := range entries {
+		out = append(out, RecentFile{Path: e.Path, OpenedAt: e.OpenedAt})
+	}
+	return out
+}
+
+func (a *AppService) ForgetRecent(path string) error {
+	return recent.Forget(path)
+}
+
+// wailsLogger fans engine log calls to the Wails event bus.
 type wailsLogger struct{}
 
 func (wailsLogger) Log(ci, ti int, phase, kind, message string) {

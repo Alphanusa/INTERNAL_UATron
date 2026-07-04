@@ -22,4 +22,5 @@ export type {
 	SessionState,
 	LogEvent,
 	EnvView,
+	RecentFile,
 } from "./appservice.js";

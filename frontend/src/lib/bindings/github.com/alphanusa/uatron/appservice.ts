@@ -163,15 +163,24 @@ export interface EnvView {
 	global: Record<string, unknown>;
 }
 
+export interface RecentFile {
+	path: string;
+	opened_at: string;
+}
+
 export interface SessionState {
 	chain_params: Record<number, Record<string, unknown>>;
 	verdicts: Record<number, Record<number, Verdict>>;
 	vars: Record<number, Record<string, unknown>>;
+	reports: Record<number, Record<number, TestReport>>;
 	global: Record<string, unknown>;
 	env_name: string;
 	env_id: string;
 	envs: EnvView[];
 	global_decl: Record<string, Input>;
+	dirty: boolean;
+	cached_in: "project" | "userdata";
+	path: string;
 }
 
 export interface LogEvent {
@@ -191,6 +200,10 @@ export function Ping(): $CancellablePromise<string> {
 
 export function LoadYAML(path: string): $CancellablePromise<LoadResult> {
 	return $Call.ByName("main.AppService.LoadYAML", path);
+}
+
+export function NewProject(path: string): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.NewProject", path);
 }
 
 export function WatchYAML(path: string): $CancellablePromise<void> {
@@ -263,4 +276,24 @@ export function DeleteEnv(id: string): $CancellablePromise<void> {
 
 export function SetEnvGlobal(id: string, key: string, value: unknown): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.SetEnvGlobal", id, key, value);
+}
+
+export function SaveYAML(): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SaveYAML");
+}
+
+export function SaveYAMLAs(path: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SaveYAMLAs", path);
+}
+
+export function DocDirty(): $CancellablePromise<boolean> {
+	return $Call.ByName("main.AppService.DocDirty");
+}
+
+export function RecentFiles(): $CancellablePromise<RecentFile[]> {
+	return $Call.ByName("main.AppService.RecentFiles");
+}
+
+export function ForgetRecent(path: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.ForgetRecent", path);
 }

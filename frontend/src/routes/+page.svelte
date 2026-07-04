@@ -11,6 +11,7 @@
 		type Verdict,
 		type LogEvent,
 		type EnvView,
+		type RecentFile,
 	} from '$lib/bindings/github.com/alphanusa/uatron';
 	import Preview from '$lib/preview/Preview.svelte';
 	import RunPanel from '$lib/run/RunPanel.svelte';
@@ -18,11 +19,12 @@
 	import LogPanel from '$lib/run/LogPanel.svelte';
 	import EnvSelector from '$lib/env/EnvSelector.svelte';
 	import EnvManager from '$lib/env/EnvManager.svelte';
+	import WelcomeOverlay from '$lib/welcome/WelcomeOverlay.svelte';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
 	let backend = $state<string>('...');
 	let backendOk = $state<boolean>(false);
-	let path = $state<string>('docs/uat.yml');
+	let path = $state<string>('');
 	let result = $state<LoadResult | null>(null);
 	let lastValidResult = $state<LoadResult | null>(null);
 	let loading = $state<boolean>(false);
@@ -30,8 +32,8 @@
 	let watching = $state<boolean>(false);
 
 	// --- Run state ------------------------------------------------------
-	type Mode = 'preview' | 'run';
-	let mode = $state<Mode>('preview');
+	type Mode = 'build' | 'run' | 'preview';
+	let mode = $state<Mode>('run');
 	let session = $state<SessionState | null>(null);
 	// reports keyed by [ci][ti] — mirrors engine's index scheme.
 	let reports = $state<Record<number, Record<number, TestReport>>>({});
@@ -46,6 +48,10 @@
 
 	// Env manager modal.
 	let showEnvManager = $state<boolean>(false);
+
+	// Welcome overlay + recent files.
+	let recent = $state<RecentFile[]>([]);
+	let showWelcome = $state<boolean>(true);
 
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
@@ -79,6 +85,20 @@
 		unsubEnv = Events.On('env:changed', () => {
 			void refreshSession();
 		}) as unknown as () => void;
+
+		// Boot: hydrate recent list; if a document was previously open,
+		// auto-open the top entry and default to Run mode (plan §14).
+		try {
+			recent = await AppService.RecentFiles();
+		} catch (e) {
+			console.warn('[UATron] RecentFiles failed', e);
+		}
+		if (recent.length && recent[0].path) {
+			path = recent[0].path;
+			showWelcome = false;
+			mode = 'run';
+			await load({ silent: true });
+		}
 	});
 
 	onDestroy(() => {
@@ -120,6 +140,11 @@
 			// session state to pick up cleared verdicts / vars.
 			await refreshSession();
 			reports = {};
+			try {
+				recent = await AppService.RecentFiles();
+			} catch {
+				/* noop */
+			}
 		} catch (e) {
 			callError = String(e);
 			result = null;
@@ -283,12 +308,89 @@
 			chain_params: {},
 			verdicts: {},
 			vars: {},
+			reports: {},
 			global: {},
 			env_name: 'default',
 			env_id: '',
 			envs: [],
 			global_decl: {},
+			dirty: false,
+			cached_in: 'project',
+			path: '',
 		};
+	}
+
+	// --- Welcome / New / Open ------------------------------------------
+
+	async function openFromWelcome(p: string) {
+		path = p;
+		showWelcome = false;
+		mode = 'run';
+		await load();
+	}
+
+	async function newProject(p: string) {
+		path = p;
+		showWelcome = false;
+		mode = 'build';
+		callError = '';
+		loading = true;
+		try {
+			const r = await AppService.NewProject(p);
+			result = r;
+			if (r?.model && !r.error) lastValidResult = r;
+			try {
+				await AppService.WatchYAML(p);
+				watching = true;
+			} catch {
+				watching = false;
+			}
+			await refreshSession();
+			reports = {};
+			try {
+				recent = await AppService.RecentFiles();
+			} catch {
+				/* noop */
+			}
+		} catch (e) {
+			callError = String(e);
+		} finally {
+			loading = false;
+		}
+	}
+
+	async function forgetRecent(p: string) {
+		try {
+			await AppService.ForgetRecent(p);
+			recent = await AppService.RecentFiles();
+		} catch (e) {
+			console.warn('[UATron] ForgetRecent', e);
+		}
+	}
+
+	async function saveYaml() {
+		try {
+			await AppService.SaveYAML();
+		} catch (e) {
+			const msg = String(e);
+			if (/read-only|permission denied|EROFS|EACCES/i.test(msg)) {
+				const alt = window.prompt(
+					'File tak bisa ditulis (read-only). Save As ke path baru:',
+					path,
+				);
+				if (alt) {
+					try {
+						await AppService.SaveYAMLAs(alt);
+						path = alt;
+					} catch (e2) {
+						alert(`SaveYAMLAs gagal: ${e2}`);
+					}
+				}
+			} else {
+				alert(`SaveYAML gagal: ${msg}`);
+			}
+		}
+		await refreshSession();
 	}
 
 	// --- Env actions ---------------------------------------------------
@@ -338,8 +440,8 @@
 		</div>
 		<div class="mode-toggle">
 			<button
-				class={mode === 'preview' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-				onclick={() => (mode = 'preview')}>Preview</button
+				class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => (mode = 'build')}>Build</button
 			>
 			<button
 				class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
@@ -350,12 +452,30 @@
 					void refreshSession();
 				}}>Run</button
 			>
+			<button
+				class={mode === 'preview' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => (mode = 'preview')}>Preview</button
+			>
 		</div>
+		{#if session?.dirty}
+			<span
+				class="h-2 w-2 rounded-full bg-[var(--color-run)]"
+				title="Perubahan belum tersimpan"
+			></span>
+		{/if}
+		{#if session?.cached_in === 'userdata'}
+			<span
+				class="text-[10.5px] font-mono rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
+				title="Cache env disimpan di direktori userdata (folder project read-only)."
+			>
+				userdata cache
+			</span>
+		{/if}
 		<span
 			class="text-[11px] font-mono text-[var(--color-faint)] pl-3 border-l border-[var(--color-border)]"
-			title="Verdict tersimpan hanya di memori sampai Step 10."
+			title="Verdict + chain params tersimpan per environment (Step 10)."
 		>
-			MVP · verdict in-memory
+			autosave · cache env
 		</span>
 		<div class="ml-auto flex items-center gap-2">
 			<EnvSelector
@@ -390,6 +510,15 @@
 			onRename={renameEnv}
 			onDelete={deleteEnv}
 			onSetGlobal={setEnvGlobal}
+		/>
+	{/if}
+
+	{#if showWelcome}
+		<WelcomeOverlay
+			{recent}
+			onNew={newProject}
+			onOpen={openFromWelcome}
+			onForget={forgetRecent}
 		/>
 	{/if}
 
@@ -447,6 +576,21 @@
 		{:else if mode === 'preview'}
 			<div class="h-full overflow-auto">
 				<Preview model={previewModel} />
+			</div>
+		{:else if mode === 'build'}
+			<div class="h-full grid place-items-center p-8">
+				<div class="max-w-md space-y-3 text-center">
+					<p class="pv-eyebrow">Build editor</p>
+					<h2 class="pv-title">Editor visual hadir di Step 11</h2>
+					<p class="text-[12.5px] text-[var(--color-dim)]">
+						Untuk sekarang, edit <code class="font-mono">uat.yml</code> di editor
+						teks favoritmu — Preview + Run mode akan reload otomatis via
+						fsnotify.
+					</p>
+					{#if session?.dirty}
+						<button class="btn-run" onclick={saveYaml}>Save yml</button>
+					{/if}
+				</div>
 			</div>
 		{:else}
 			<div class="h-full grid grid-cols-[1fr_300px]">

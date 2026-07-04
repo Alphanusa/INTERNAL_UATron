@@ -15,6 +15,8 @@ package environment
 
 import (
 	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -23,6 +25,7 @@ import (
 	"sort"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/alphanusa/uatron/internal/model"
 )
@@ -32,28 +35,65 @@ import (
 // writes gets swept by the gitignore pattern.
 const cacheExt = ".uatrun"
 
+// VerdictEntry mirrors the human's rating attached to one test run.
+// The store keeps it verbatim across sessions so verdicts survive
+// closing and reopening the app (plan §12).
+type VerdictEntry struct {
+	Value string    `json:"value"` // "" | "pass" | "failed" | "skip"
+	Note  string    `json:"note"`
+	At    time.Time `json:"at"`
+}
+
 // Env is one environment. ID never changes across rename so cache
 // filenames stay stable.
+//
+// State beyond Global (verdicts, chain params, last reports, vars) is
+// persisted here per env — different environments never share verdicts
+// or run results (plan §3, §12).
 type Env struct {
 	ID     string         `json:"id"`
 	Name   string         `json:"name"`
 	Global map[string]any `json:"global"`
+
+	Verdicts    map[int]map[int]VerdictEntry    `json:"verdicts,omitempty"`
+	ChainParams map[int]map[string]any          `json:"chain_params,omitempty"`
+	LastReports map[int]map[int]json.RawMessage `json:"last_reports,omitempty"`
+	Vars        map[int]map[string]any          `json:"vars,omitempty"`
 }
+
+// CacheLocation reports whether the cache files live alongside the
+// yml (writable project dir) or in the OS userdata dir (project dir
+// was read-only). Frontend surfaces this so testers can see when env
+// state isn't tracked by the project's VCS.
+type CacheLocation string
+
+const (
+	CacheInProject  CacheLocation = "project"
+	CacheInUserdata CacheLocation = "userdata"
+)
 
 // Store is the coordinator over the set of environments for one
 // uat.yml. Cheap to hold long-lived — every mutation persists inline.
 type Store struct {
 	mu sync.Mutex
 
-	dir      string
+	dir      string // where cache files actually live
 	ymlBase  string
+	location CacheLocation
 	envs     []*Env
 	activeID string
 	decl     map[string]model.Input
+
+	// projectDir is the yml's actual dir; kept even when cache lives
+	// in userdata so ensureGitignore can still write there when it
+	// becomes writable later. Empty on tests that only cover userdata.
+	projectDir string
 }
 
 // Open reads all cached environments beside ymlPath, seeds a default
 // from globalDecl if none exist, and appends the gitignore pattern.
+// If the yml's directory is not writable, Open falls back to the
+// user's config dir keyed by a hash of the absolute yml path (plan §12).
 func Open(ymlPath string, globalDecl map[string]model.Input) (*Store, error) {
 	if ymlPath == "" {
 		return nil, errors.New("environment: empty ymlPath")
@@ -62,12 +102,20 @@ func Open(ymlPath string, globalDecl map[string]model.Input) (*Store, error) {
 	if err != nil {
 		return nil, fmt.Errorf("environment: resolve ymlPath: %w", err)
 	}
-	dir := filepath.Dir(abs)
+	projectDir := filepath.Dir(abs)
 	base := strings.TrimSuffix(filepath.Base(abs), filepath.Ext(abs))
+
+	// Pick cache dir: project first, userdata fallback if unwritable.
+	cacheDir, loc, err := chooseCacheDir(projectDir, abs)
+	if err != nil {
+		return nil, err
+	}
 	s := &Store{
-		dir:     dir,
-		ymlBase: base,
-		decl:    cloneDecl(globalDecl),
+		dir:        cacheDir,
+		ymlBase:    base,
+		location:   loc,
+		decl:       cloneDecl(globalDecl),
+		projectDir: projectDir,
 	}
 	if err := s.loadFromDisk(); err != nil {
 		return nil, err
@@ -89,14 +137,55 @@ func Open(ymlPath string, globalDecl map[string]model.Input) (*Store, error) {
 		}
 	}
 	// Reseed applies drift (yml added or removed globals) to every env.
-	if s.reseedLocked(); false {
-		// no-op branch; reseedLocked returns whether anything changed.
-		_ = 0
-	}
-	if err := s.ensureGitignoreLocked(); err != nil {
-		return nil, err
+	s.reseedLocked()
+	// Only touch the project's .gitignore when the cache actually lives
+	// there — userdata cache doesn't need any project-side sweeping.
+	if s.location == CacheInProject {
+		if err := s.ensureGitignoreLocked(); err != nil {
+			return nil, err
+		}
 	}
 	return s, nil
+}
+
+// Location returns whether the cache is stored in the project dir or
+// in the OS userdata dir. Frontend uses this to show a small badge.
+func (s *Store) Location() CacheLocation {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.location
+}
+
+// chooseCacheDir tries projectDir first via a write probe. On failure
+// it falls back to os.UserConfigDir()/uatron/cache/<sha256(abs)>/.
+func chooseCacheDir(projectDir, absYmlPath string) (string, CacheLocation, error) {
+	if canWrite(projectDir) {
+		return projectDir, CacheInProject, nil
+	}
+	base, err := os.UserConfigDir()
+	if err != nil {
+		return "", "", fmt.Errorf("environment: no writable dir; UserConfigDir: %w", err)
+	}
+	h := sha256.Sum256([]byte(absYmlPath))
+	key := hex.EncodeToString(h[:8])
+	dir := filepath.Join(base, "uatron", "cache", key)
+	if err := os.MkdirAll(dir, 0o700); err != nil {
+		return "", "", fmt.Errorf("environment: mkdir userdata cache: %w", err)
+	}
+	return dir, CacheInUserdata, nil
+}
+
+// canWrite reports whether dir is writable — probes with a temp file
+// and cleans up. Non-existent dir is treated as not writable.
+func canWrite(dir string) bool {
+	f, err := os.CreateTemp(dir, ".uatron-probe-*")
+	if err != nil {
+		return false
+	}
+	name := f.Name()
+	_ = f.Close()
+	_ = os.Remove(name)
+	return true
 }
 
 // List returns a snapshot of every environment. Default (if present)
@@ -247,6 +336,119 @@ func (s *Store) Reseed(newDecl map[string]model.Input) bool {
 	defer s.mu.Unlock()
 	s.decl = cloneDecl(newDecl)
 	return s.reseedLocked()
+}
+
+// --- Persisted session state: verdict / chain params / reports / vars ---
+
+// SetVerdict records the tester's rating for one test on envID. Empty
+// value + note deletes the entry (matches AppService.SetVerdict).
+func (s *Store) SetVerdict(envID string, ci, ti int, entry VerdictEntry) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.findLocked(envID)
+	if !ok {
+		return fmt.Errorf("env %q not found", envID)
+	}
+	if entry.Value == "" && entry.Note == "" {
+		if m := e.Verdicts[ci]; m != nil {
+			delete(m, ti)
+			if len(m) == 0 {
+				delete(e.Verdicts, ci)
+			}
+		}
+	} else {
+		if e.Verdicts == nil {
+			e.Verdicts = map[int]map[int]VerdictEntry{}
+		}
+		if e.Verdicts[ci] == nil {
+			e.Verdicts[ci] = map[int]VerdictEntry{}
+		}
+		e.Verdicts[ci][ti] = entry
+	}
+	return s.persistEnvLocked(e)
+}
+
+// SetChainParamOverride records a form-supplied chain-scope override.
+func (s *Store) SetChainParamOverride(envID string, ci int, name string, value any) error {
+	if name == "" {
+		return errors.New("param name required")
+	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.findLocked(envID)
+	if !ok {
+		return fmt.Errorf("env %q not found", envID)
+	}
+	if e.ChainParams == nil {
+		e.ChainParams = map[int]map[string]any{}
+	}
+	if e.ChainParams[ci] == nil {
+		e.ChainParams[ci] = map[string]any{}
+	}
+	e.ChainParams[ci][name] = value
+	return s.persistEnvLocked(e)
+}
+
+// ClearChainParamOverrides drops every override for one chain (Reset
+// button on a chain).
+func (s *Store) ClearChainParamOverrides(envID string, ci int) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.findLocked(envID)
+	if !ok {
+		return fmt.Errorf("env %q not found", envID)
+	}
+	delete(e.ChainParams, ci)
+	return s.persistEnvLocked(e)
+}
+
+// StoreReport keeps the last executor result for [ci][ti] as raw JSON
+// so the engine can evolve TestReport without breaking cache. Passing
+// nil drops the entry.
+func (s *Store) StoreReport(envID string, ci, ti int, report json.RawMessage) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.findLocked(envID)
+	if !ok {
+		return fmt.Errorf("env %q not found", envID)
+	}
+	if report == nil {
+		if m := e.LastReports[ci]; m != nil {
+			delete(m, ti)
+			if len(m) == 0 {
+				delete(e.LastReports, ci)
+			}
+		}
+	} else {
+		if e.LastReports == nil {
+			e.LastReports = map[int]map[int]json.RawMessage{}
+		}
+		if e.LastReports[ci] == nil {
+			e.LastReports[ci] = map[int]json.RawMessage{}
+		}
+		e.LastReports[ci][ti] = report
+	}
+	return s.persistEnvLocked(e)
+}
+
+// StoreVarsSnapshot writes the chain's post-run vars so a subsequent
+// "Run from here" after restart can reuse tokens/state.
+func (s *Store) StoreVarsSnapshot(envID string, ci int, vars map[string]any) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	e, ok := s.findLocked(envID)
+	if !ok {
+		return fmt.Errorf("env %q not found", envID)
+	}
+	if len(vars) == 0 {
+		delete(e.Vars, ci)
+	} else {
+		if e.Vars == nil {
+			e.Vars = map[int]map[string]any{}
+		}
+		e.Vars[ci] = cloneMap(vars)
+	}
+	return s.persistEnvLocked(e)
 }
 
 // --- internal helpers -------------------------------------------------
@@ -458,7 +660,59 @@ func cloneEnv(e *Env) *Env {
 	if e == nil {
 		return nil
 	}
-	return &Env{ID: e.ID, Name: e.Name, Global: cloneMap(e.Global)}
+	return &Env{
+		ID:          e.ID,
+		Name:        e.Name,
+		Global:      cloneMap(e.Global),
+		Verdicts:    cloneVerdicts(e.Verdicts),
+		ChainParams: cloneChainParams(e.ChainParams),
+		LastReports: cloneReports(e.LastReports),
+		Vars:        cloneChainParams(e.Vars),
+	}
+}
+
+func cloneVerdicts(m map[int]map[int]VerdictEntry) map[int]map[int]VerdictEntry {
+	if m == nil {
+		return nil
+	}
+	out := make(map[int]map[int]VerdictEntry, len(m))
+	for k, inner := range m {
+		nm := make(map[int]VerdictEntry, len(inner))
+		for kk, vv := range inner {
+			nm[kk] = vv
+		}
+		out[k] = nm
+	}
+	return out
+}
+
+func cloneChainParams(m map[int]map[string]any) map[int]map[string]any {
+	if m == nil {
+		return nil
+	}
+	out := make(map[int]map[string]any, len(m))
+	for k, inner := range m {
+		out[k] = cloneMap(inner)
+	}
+	return out
+}
+
+func cloneReports(m map[int]map[int]json.RawMessage) map[int]map[int]json.RawMessage {
+	if m == nil {
+		return nil
+	}
+	out := make(map[int]map[int]json.RawMessage, len(m))
+	for k, inner := range m {
+		nm := make(map[int]json.RawMessage, len(inner))
+		for kk, vv := range inner {
+			// json.RawMessage is []byte — copy defensively.
+			b := make(json.RawMessage, len(vv))
+			copy(b, vv)
+			nm[kk] = b
+		}
+		out[k] = nm
+	}
+	return out
 }
 
 func cloneMap(m map[string]any) map[string]any {

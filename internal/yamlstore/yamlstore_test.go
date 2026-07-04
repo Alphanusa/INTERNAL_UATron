@@ -1,6 +1,8 @@
 package yamlstore
 
 import (
+	"errors"
+	"os"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -233,5 +235,106 @@ chains:
 	}
 	if !found {
 		t.Fatalf("expected missing-mode issue; got %+v", issues)
+	}
+}
+
+func TestSave_WritesAndClearsDirty(t *testing.T) {
+	src := `version: "1"
+name: "save test"
+config:
+  http:
+    timeout: 5s
+chains:
+  - name: c1
+    tests:
+      - id: TC-1
+        name: n
+        mode: command
+        command:
+          exec: /bin/echo
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "uat.yml")
+	doc, err := Parse([]byte(src), path)
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	doc.MarkDirty()
+	if !doc.IsDirty() {
+		t.Fatal("MarkDirty didn't stick")
+	}
+	if err := doc.Save(); err != nil {
+		t.Fatalf("Save: %v", err)
+	}
+	if doc.IsDirty() {
+		t.Errorf("Save didn't clear dirty flag")
+	}
+	// Round-trip source matches Source().
+	got, _ := os.ReadFile(path)
+	if string(got) != string(doc.Source()) {
+		t.Errorf("saved bytes differ from Source(); saved=%q source=%q", got, doc.Source())
+	}
+}
+
+func TestSaveAs_UpdatesPath(t *testing.T) {
+	src := `version: "1"
+name: "n"
+chains:
+  - name: c
+    tests:
+      - id: T
+        name: n
+        mode: command
+        command:
+          exec: /bin/echo
+`
+	dir := t.TempDir()
+	doc, _ := Parse([]byte(src), filepath.Join(dir, "orig.yml"))
+	newPath := filepath.Join(dir, "renamed.yml")
+	if err := doc.SaveAs(newPath); err != nil {
+		t.Fatalf("SaveAs: %v", err)
+	}
+	if doc.Path() != newPath {
+		t.Errorf("Path()=%q, want %q", doc.Path(), newPath)
+	}
+	if _, err := os.Stat(newPath); err != nil {
+		t.Errorf("SaveAs didn't create file: %v", err)
+	}
+}
+
+func TestSave_ReturnsErrReadOnly(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root bypasses read-only")
+	}
+	src := `version: "1"
+name: "n"
+chains:
+  - name: c
+    tests:
+      - id: T
+        name: n
+        mode: command
+        command:
+          exec: /bin/echo
+`
+	dir := t.TempDir()
+	path := filepath.Join(dir, "uat.yml")
+	doc, _ := Parse([]byte(src), path)
+	// Write once so file exists, then chmod dir 0500 so tmp+rename
+	// fails.
+	if err := doc.Save(); err != nil {
+		t.Fatalf("initial Save: %v", err)
+	}
+	if err := os.Chmod(dir, 0o500); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
+	err := doc.Save()
+	if err == nil {
+		t.Fatal("Save should have failed on read-only dir")
+	}
+	var ro *ErrReadOnly
+	if !errors.As(err, &ro) {
+		t.Errorf("want *ErrReadOnly, got %T: %v", err, err)
 	}
 }

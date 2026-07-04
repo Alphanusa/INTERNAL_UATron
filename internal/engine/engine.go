@@ -159,6 +159,20 @@ func (e *Engine) ResetChain(chainIdx int) {
 	delete(e.chainVars, chainIdx)
 }
 
+// SeedChainVars pre-populates the vars map for chainIdx. AppService
+// calls this at LoadYAML / SetActiveEnv time to restore the vars
+// snapshot persisted in the env cache — so a "Run from here" after
+// restart still sees the tokens the earlier session collected.
+func (e *Engine) SeedChainVars(chainIdx int, vars map[string]any) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if len(vars) == 0 {
+		delete(e.chainVars, chainIdx)
+		return
+	}
+	e.chainVars[chainIdx] = cloneMap(vars)
+}
+
 // ResetAll wipes vars for every chain.
 func (e *Engine) ResetAll() {
 	e.mu.Lock()

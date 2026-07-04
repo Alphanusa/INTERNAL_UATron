@@ -2,10 +2,12 @@ package environment
 
 import (
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/alphanusa/uatron/internal/model"
 )
@@ -251,6 +253,162 @@ func TestReseed_DropsRemovedGlobals(t *testing.T) {
 	}
 	if got["token"] != "default-token" {
 		t.Errorf("Reseed didn't seed new key token; got=%v", got)
+	}
+}
+
+func TestSetVerdict_Persists(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(writeYml(t, dir), makeDecl("base_url"))
+	id := s.ActiveID()
+	entry := VerdictEntry{Value: "pass", Note: "manual OK", At: time.Now().UTC()}
+	if err := s.SetVerdict(id, 0, 1, entry); err != nil {
+		t.Fatalf("SetVerdict: %v", err)
+	}
+	// Reopen — verdict must still be there.
+	s2, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	got := s2.Active().Verdicts[0][1]
+	if got.Value != "pass" || got.Note != "manual OK" {
+		t.Errorf("after reopen verdict=%+v", got)
+	}
+
+	// Empty value + note deletes.
+	if err := s2.SetVerdict(id, 0, 1, VerdictEntry{}); err != nil {
+		t.Fatalf("SetVerdict (delete): %v", err)
+	}
+	s3, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if _, ok := s3.Active().Verdicts[0][1]; ok {
+		t.Errorf("verdict didn't delete on reopen: %+v", s3.Active().Verdicts)
+	}
+}
+
+func TestChainParams_Persist(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(writeYml(t, dir), makeDecl("base_url"))
+	id := s.ActiveID()
+	if err := s.SetChainParamOverride(id, 0, "who", "ui"); err != nil {
+		t.Fatalf("SetChainParamOverride: %v", err)
+	}
+	s2, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if s2.Active().ChainParams[0]["who"] != "ui" {
+		t.Errorf("after reopen chain params=%v", s2.Active().ChainParams)
+	}
+	// Clear.
+	if err := s2.ClearChainParamOverrides(id, 0); err != nil {
+		t.Fatalf("Clear: %v", err)
+	}
+	s3, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if _, ok := s3.Active().ChainParams[0]; ok {
+		t.Errorf("clear didn't stick: %v", s3.Active().ChainParams)
+	}
+}
+
+func TestStoreReport_Persists(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(writeYml(t, dir), makeDecl("base_url"))
+	id := s.ActiveID()
+	blob := json.RawMessage(`{"status":200,"body":"ok"}`)
+	if err := s.StoreReport(id, 0, 1, blob); err != nil {
+		t.Fatalf("StoreReport: %v", err)
+	}
+	s2, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	got := s2.Active().LastReports[0][1]
+	// MarshalIndent reformats the embedded RawMessage — compare
+	// structurally instead of byte-for-byte.
+	var origParsed, gotParsed any
+	if err := json.Unmarshal(blob, &origParsed); err != nil {
+		t.Fatal(err)
+	}
+	if err := json.Unmarshal(got, &gotParsed); err != nil {
+		t.Fatalf("unmarshal round-trip: %v; raw=%s", err, got)
+	}
+	if fmt.Sprintf("%v", origParsed) != fmt.Sprintf("%v", gotParsed) {
+		t.Errorf("after reopen report=%v want %v", gotParsed, origParsed)
+	}
+	// nil drops.
+	if err := s2.StoreReport(id, 0, 1, nil); err != nil {
+		t.Fatalf("StoreReport nil: %v", err)
+	}
+	s3, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if _, ok := s3.Active().LastReports[0][1]; ok {
+		t.Errorf("nil didn't drop")
+	}
+}
+
+func TestStoreVarsSnapshot_Persists(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(writeYml(t, dir), makeDecl("base_url"))
+	id := s.ActiveID()
+	if err := s.StoreVarsSnapshot(id, 0, map[string]any{"token": "abc"}); err != nil {
+		t.Fatalf("StoreVarsSnapshot: %v", err)
+	}
+	s2, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if s2.Active().Vars[0]["token"] != "abc" {
+		t.Errorf("after reopen vars=%v", s2.Active().Vars)
+	}
+	// Empty map drops.
+	if err := s2.StoreVarsSnapshot(id, 0, map[string]any{}); err != nil {
+		t.Fatalf("StoreVarsSnapshot empty: %v", err)
+	}
+	s3, _ := Open(filepath.Join(dir, "uat.yml"), makeDecl("base_url"))
+	if _, ok := s3.Active().Vars[0]; ok {
+		t.Errorf("empty didn't drop: %v", s3.Active().Vars)
+	}
+}
+
+func TestPerEnvIsolation_Verdicts(t *testing.T) {
+	dir := t.TempDir()
+	s, _ := Open(writeYml(t, dir), makeDecl("base_url"))
+	staging, _ := s.Create("staging")
+	_ = s.SetVerdict(s.ActiveID(), 0, 0, VerdictEntry{Value: "pass"})
+	_ = s.SetVerdict(staging.ID, 0, 0, VerdictEntry{Value: "failed"})
+	envs := s.List()
+	var def, stg *Env
+	for _, e := range envs {
+		if e.Name == "default" {
+			def = e
+		} else if e.Name == "staging" {
+			stg = e
+		}
+	}
+	if def.Verdicts[0][0].Value != "pass" {
+		t.Errorf("default verdict polluted: %+v", def.Verdicts)
+	}
+	if stg.Verdicts[0][0].Value != "failed" {
+		t.Errorf("staging verdict polluted: %+v", stg.Verdicts)
+	}
+}
+
+func TestOpen_UserdataFallbackWhenProjectReadOnly(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("running as root can write everywhere; test only meaningful for a non-root uid")
+	}
+	// Point the fake config dir at t.TempDir() so we don't touch the
+	// user's real ~/.config on this test.
+	userdata := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", userdata)
+
+	proj := t.TempDir()
+	ymlPath := writeYml(t, proj)
+	// Make project dir read-only for its owner. Restore in cleanup so
+	// t.TempDir() can nuke it.
+	if err := os.Chmod(proj, 0o500); err != nil {
+		t.Fatalf("chmod: %v", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(proj, 0o700) })
+
+	s, err := Open(ymlPath, makeDecl("base_url"))
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if s.Location() != CacheInUserdata {
+		t.Fatalf("location=%q, want userdata", s.Location())
+	}
+	// Cache file must exist under userdata, not project.
+	projFiles, _ := os.ReadDir(proj)
+	for _, f := range projFiles {
+		if strings.HasSuffix(f.Name(), ".uatrun") {
+			t.Errorf("stray cache in read-only project: %s", f.Name())
+		}
 	}
 }
 
