@@ -1,5 +1,11 @@
 <script lang="ts">
 	import type { Config, Test } from '$lib/bindings/github.com/alphanusa/uatron';
+	import {
+		HTTP_HEADER_NAMES,
+		headerValuesFor,
+		COMMON_ENV_KEYS,
+		COMMON_EXEC,
+	} from './comboboxSuggestions';
 
 	// Form editor untuk satu Test — mode-aware (http vs command), plus
 	// metadata / params / pre-post script. Parent panggilan `onPatch`
@@ -499,6 +505,7 @@
 							<div class="flex items-center gap-1">
 								<input
 									type="text"
+									list="fm-hdr-names"
 									class="w-1/3 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={k}
 									onchange={(e) =>
@@ -506,14 +513,25 @@
 								/>
 								<input
 									type="text"
+									list="fm-hval-{k}"
 									class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={v}
 									oninput={(e) => setHeader(k, (e.currentTarget as HTMLInputElement).value)}
 								/>
 								<button class="btn-ghost" onclick={() => removeHeader(k)}>×</button>
+								<datalist id="fm-hval-{k}">
+									{#each headerValuesFor(k) as s (s)}
+										<option value={s}></option>
+									{/each}
+								</datalist>
 							</div>
 						{/each}
 					</div>
+					<datalist id="fm-hdr-names">
+						{#each HTTP_HEADER_NAMES as s (s)}
+							<option value={s}></option>
+						{/each}
+					</datalist>
 				</div>
 
 				<!-- Body -->
@@ -540,6 +558,7 @@
 					<input
 						id="fm-exec"
 						type="text"
+						list="fm-exec-list"
 						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('command.exec', ''))}
 						oninput={(e) => schedule('command.exec', (e.currentTarget as HTMLInputElement).value)}
@@ -589,6 +608,7 @@
 							<div class="flex items-center gap-1">
 								<input
 									type="text"
+									list="fm-env-names"
 									class="w-1/3 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={k}
 									onchange={(e) =>
@@ -604,6 +624,16 @@
 							</div>
 						{/each}
 					</div>
+					<datalist id="fm-env-names">
+						{#each COMMON_ENV_KEYS as s (s)}
+							<option value={s}></option>
+						{/each}
+					</datalist>
+					<datalist id="fm-exec-list">
+						{#each COMMON_EXEC as s (s)}
+							<option value={s}></option>
+						{/each}
+					</datalist>
 				</div>
 
 				<div>
