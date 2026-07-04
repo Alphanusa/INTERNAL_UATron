@@ -15,6 +15,7 @@ package engine
 import (
 	"context"
 	"fmt"
+	"strings"
 	"sync"
 	"time"
 
@@ -28,6 +29,15 @@ import (
 // doesn't set Options.ScriptTimeout still gets a sane cap.
 const DefaultScriptTimeout = 2 * time.Second
 
+// Logger receives per-phase log entries emitted while runOneTest runs.
+// Implementations must be non-blocking (or fire-and-forget) — the engine
+// calls Log inline during test execution. Kind is one of "info", "warn",
+// "error"; Phase is one of "pre", "request", "response", "stdout",
+// "stderr", "console", "post", "vars", "error".
+type Logger interface {
+	Log(chainIdx, testIdx int, phase, kind, message string)
+}
+
 // Options configures a new Engine.
 //
 //   - EnvName is exposed to scripts and templating as `${env.name}`.
@@ -38,6 +48,7 @@ const DefaultScriptTimeout = 2 * time.Second
 //   - OSGet resolves `${os.X}` / `os.X`; nil disables the namespace.
 //   - BaseDir anchors relative command.cwd; empty means process cwd.
 //   - HTTPTimeout defaults from cfg.Config.HTTP.Timeout when zero.
+//   - Logger, if set, receives per-phase log lines from runOneTest.
 type Options struct {
 	EnvName       string
 	Global        map[string]any
@@ -45,6 +56,7 @@ type Options struct {
 	BaseDir       string
 	HTTPTimeout   time.Duration
 	ScriptTimeout time.Duration
+	Logger        Logger
 }
 
 // Engine holds the running state: per-chain vars maps plus the frozen
@@ -57,9 +69,11 @@ type Engine struct {
 	baseDir       string
 	httpTimeout   time.Duration
 	scriptTimeout time.Duration
+	logger        Logger
 
-	mu        sync.Mutex
-	chainVars map[int]map[string]any
+	mu             sync.Mutex
+	chainVars      map[int]map[string]any
+	chainParamOver map[int]map[string]any
 }
 
 // New builds an engine over cfg. Callers reuse a single engine across
@@ -82,15 +96,51 @@ func New(cfg *model.Config, opts Options) *Engine {
 		scriptTimeout = DefaultScriptTimeout
 	}
 	return &Engine{
-		cfg:           cfg,
-		envName:       opts.EnvName,
-		envGlobal:     global,
-		osGet:         opts.OSGet,
-		baseDir:       opts.BaseDir,
-		httpTimeout:   httpTimeout,
-		scriptTimeout: scriptTimeout,
-		chainVars:     map[int]map[string]any{},
+		cfg:            cfg,
+		envName:        opts.EnvName,
+		envGlobal:      global,
+		osGet:          opts.OSGet,
+		baseDir:        opts.BaseDir,
+		httpTimeout:    httpTimeout,
+		scriptTimeout:  scriptTimeout,
+		logger:         opts.Logger,
+		chainVars:      map[int]map[string]any{},
+		chainParamOver: map[int]map[string]any{},
 	}
+}
+
+// SetChainParamOverride records an override for a chain-scope param the
+// UI form set. The value replaces the yaml default before mergeParams
+// stacks test-scope defaults on top. Passing a nil or empty name is a
+// no-op.
+func (e *Engine) SetChainParamOverride(chainIdx int, name string, value any) {
+	if name == "" {
+		return
+	}
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	m, ok := e.chainParamOver[chainIdx]
+	if !ok {
+		m = map[string]any{}
+		e.chainParamOver[chainIdx] = m
+	}
+	m[name] = value
+}
+
+// ResetChainParamOverrides drops every override for a chain (form
+// "Reset" button).
+func (e *Engine) ResetChainParamOverrides(chainIdx int) {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	delete(e.chainParamOver, chainIdx)
+}
+
+// ChainParamOverrides returns a snapshot of the overrides so the UI can
+// re-hydrate its form after reload.
+func (e *Engine) ChainParamOverrides(chainIdx int) map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneMap(e.chainParamOver[chainIdx])
 }
 
 // VarsOf returns a snapshot of the chain's current vars — safe to
@@ -205,12 +255,14 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 	// Load chain vars — start empty on first touch.
 	vars := e.takeVars(ci)
 
-	// 1. Resolve params: test scope wins over chain scope.
-	params := mergeParams(chain.Params, test.Params)
+	// 1. Resolve params: test scope wins over chain scope; UI overrides
+	// win over chain-scope defaults.
+	params := mergeParams(chain.Params, test.Params, e.takeChainParamOver(ci))
 	report.Params = cloneMap(params)
 
 	// 2. pre_script (optional).
 	if test.PreScript != "" {
+		e.emit(ci, ti, "pre", "info", "running pre_script")
 		pre := script.Run(ctx, test.PreScript, &script.Context{
 			Vars:    vars,
 			Params:  params,
@@ -220,6 +272,12 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 		})
 		vars = pre.VarsAfter
 		report.PreScript = summarizeScript(pre)
+		for _, ln := range pre.LogLines {
+			e.emit(ci, ti, "console", "info", ln)
+		}
+		if pre.Err != nil {
+			e.emit(ci, ti, "error", "error", "pre_script: "+pre.Err.Error())
+		}
 		if pre.Err != nil && !pre.Threw {
 			// Timeout / parse / cancel — hard error, skip execution.
 			e.storeVars(ci, vars)
@@ -244,11 +302,32 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 	)
 	switch test.Mode {
 	case "http":
+		if test.HTTP != nil {
+			e.emit(ci, ti, "request", "info", fmt.Sprintf("%s %s", strOr(test.HTTP.Method, "GET"), test.HTTP.URL))
+		}
 		httpRes, execErr = exec.RunHTTP(ctx, test.HTTP, tctx, e.httpTimeout)
+		if httpRes != nil {
+			e.emit(ci, ti, "response", "info", fmt.Sprintf("%d %s (%dms)", httpRes.Status, httpRes.StatusText, httpRes.DurationMs))
+		}
 	case "command":
+		if test.Command != nil {
+			e.emit(ci, ti, "request", "info", strings.TrimSpace(test.Command.Exec+" "+strings.Join(test.Command.Args, " ")))
+		}
 		cmdRes, execErr = exec.RunCommand(ctx, test.Command, tctx, e.baseDir)
+		if cmdRes != nil {
+			e.emit(ci, ti, "response", "info", fmt.Sprintf("exit=%d (%dms)", cmdRes.ExitCode, cmdRes.DurationMs))
+			if s := truncate(cmdRes.Stdout, 512); s != "" {
+				e.emit(ci, ti, "stdout", "info", s)
+			}
+			if s := truncate(cmdRes.Stderr, 512); s != "" {
+				e.emit(ci, ti, "stderr", "warn", s)
+			}
+		}
 	default:
 		execErr = &exec.RunError{Stage: "template", Reason: fmt.Sprintf("unknown mode %q", test.Mode)}
+	}
+	if execErr != nil {
+		e.emit(ci, ti, "error", "error", execErr.Stage+": "+execErr.Reason)
 	}
 	report.HTTP = httpRes
 	report.Command = cmdRes
@@ -256,6 +335,7 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 
 	// 6. post_script (only if execution produced a result).
 	if test.PostScript != "" && execErr == nil {
+		e.emit(ci, ti, "post", "info", "running post_script")
 		sctx := &script.Context{
 			Vars:    vars,
 			Params:  params,
@@ -284,12 +364,27 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 		post := script.Run(ctx, test.PostScript, sctx)
 		vars = post.VarsAfter
 		report.PostScript = summarizeScript(post)
+		for _, ln := range post.LogLines {
+			e.emit(ci, ti, "console", "info", ln)
+		}
+		if post.Err != nil {
+			e.emit(ci, ti, "error", "error", "post_script: "+post.Err.Error())
+		}
 	}
 
 	// Snapshot & persist.
 	e.storeVars(ci, vars)
 	report.VarsAfter = cloneMap(vars)
 	return report
+}
+
+// emit routes a log entry through the optional Logger. Central helper
+// so runOneTest doesn't sprinkle nil checks everywhere.
+func (e *Engine) emit(ci, ti int, phase, kind, message string) {
+	if e.logger == nil {
+		return
+	}
+	e.logger.Log(ci, ti, phase, kind, message)
 }
 
 // takeVars returns a mutable copy of the chain's vars so downstream
@@ -299,6 +394,14 @@ func (e *Engine) takeVars(ci int) map[string]any {
 	e.mu.Lock()
 	defer e.mu.Unlock()
 	return cloneMap(e.chainVars[ci])
+}
+
+// takeChainParamOver returns a copy of the current override map for
+// mergeParams to consult without holding the mutex during merge.
+func (e *Engine) takeChainParamOver(ci int) map[string]any {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	return cloneMap(e.chainParamOver[ci])
 }
 
 func (e *Engine) storeVars(ci int, v map[string]any) {
@@ -333,10 +436,22 @@ func (e *Engine) badIndex(ci, ti int) *TestReport {
 
 // --- pure helpers ------------------------------------------------------
 
-// mergeParams starts from chain params defaults and overlays test
-// params defaults on top (test scope wins on collision — plan §3).
-func mergeParams(chain, test map[string]model.Input) map[string]any {
+// mergeParams builds the final params map for a test. Order:
+//  1. chain-scope defaults from yaml
+//  2. UI overrides (form values keyed by chain-scope param name)
+//  3. test-scope defaults from yaml
+//
+// Test scope wins on collision (plan §3). UI overrides only touch
+// chain-scope entries — a test-scope default always beats an override
+// on the same key.
+func mergeParams(chain, test map[string]model.Input, overrides map[string]any) map[string]any {
 	out := inputDefaults(chain)
+	for k, v := range overrides {
+		if _, isChainScope := chain[k]; !isChainScope {
+			continue
+		}
+		out[k] = v
+	}
 	for k, v := range test {
 		out[k] = v.Default
 	}
@@ -360,6 +475,21 @@ func cloneMap(m map[string]any) map[string]any {
 		out[k] = v
 	}
 	return out
+}
+
+func strOr(s, fallback string) string {
+	if s == "" {
+		return fallback
+	}
+	return s
+}
+
+func truncate(s string, max int) string {
+	s = strings.TrimRight(s, "\n")
+	if len(s) <= max {
+		return s
+	}
+	return s[:max] + "…"
 }
 
 func summarizeScript(r *script.Result) *ScriptReport {

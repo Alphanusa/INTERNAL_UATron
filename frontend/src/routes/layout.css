@@ -93,4 +93,52 @@
 	.pill-chain-param {
 		@apply rounded px-1.5 py-0.5 text-[10.5px] font-mono bg-[var(--color-idle-bg)] text-[var(--color-dim)];
 	}
+
+	/* Run screen — buttons, verdict chips, progress bar segments. Same
+	   convention: variant classes list every utility in full. */
+	.btn-run {
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider bg-[var(--color-accent)] text-white hover:brightness-110 disabled:opacity-50;
+	}
+	.btn-ghost {
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider border border-[var(--color-border)] text-[var(--color-dim)] hover:bg-[var(--color-surface-alt)] hover:text-[var(--color-ink)] disabled:opacity-50;
+	}
+	.chip-pass {
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-pass-bg)] text-[var(--color-pass)] border border-transparent;
+	}
+	.chip-fail {
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-fail-bg)] text-[var(--color-fail)] border border-transparent;
+	}
+	.chip-skip {
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-idle-bg)] text-[var(--color-idle)] border border-transparent;
+	}
+	.chip-idle {
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-white text-[var(--color-faint)] border border-[var(--color-border)];
+	}
+	.chip-run {
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-run-bg)] text-[var(--color-run)] border border-transparent;
+	}
+	.progress-seg {
+		@apply h-1.5 rounded-sm;
+	}
+	.progress-seg-pass {
+		@apply h-1.5 rounded-sm bg-[var(--color-pass)];
+	}
+	.progress-seg-fail {
+		@apply h-1.5 rounded-sm bg-[var(--color-fail)];
+	}
+	.progress-seg-skip {
+		@apply h-1.5 rounded-sm bg-[var(--color-idle)];
+	}
+	.progress-seg-idle {
+		@apply h-1.5 rounded-sm bg-[var(--color-border)];
+	}
+	.mode-toggle {
+		@apply inline-flex rounded-md border border-[var(--color-border)] bg-white p-0.5 text-[11.5px] font-mono;
+	}
+	.mode-toggle-btn {
+		@apply rounded px-2 py-0.5 uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)];
+	}
+	.mode-toggle-btn-active {
+		@apply rounded px-2 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
+	}
 }

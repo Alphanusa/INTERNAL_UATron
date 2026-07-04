@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -292,6 +293,127 @@ func TestPhaseOrder_PreThenExecuteThenPost(t *testing.T) {
 	}
 	if rep.Tests[0].VarsAfter["after"] != true {
 		t.Errorf("vars.after=%#v — post_script did not run after execute", rep.Tests[0].VarsAfter["after"])
+	}
+}
+
+// ---------------------------------------------------------------------
+// Logger fan-out
+
+type logRec struct {
+	CI, TI int
+	Phase  string
+	Kind   string
+	Msg    string
+}
+
+type capturingLogger struct {
+	mu   sync.Mutex
+	rows []logRec
+}
+
+func (c *capturingLogger) Log(ci, ti int, phase, kind, message string) {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.rows = append(c.rows, logRec{ci, ti, phase, kind, message})
+}
+
+func (c *capturingLogger) phases() []string {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	out := make([]string, 0, len(c.rows))
+	for _, r := range c.rows {
+		out = append(out, r.Phase)
+	}
+	return out
+}
+
+func TestLogger_FiresAllPhases(t *testing.T) {
+	skipWindows(t)
+	// A dedicated fixture that exercises every phase we log:
+	//   - pre_script prints via console.log
+	//   - http request/response
+	//   - post_script prints via console.log
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{"ok":true}`)
+	}))
+	defer srv.Close()
+
+	cfg := &model.Config{
+		Version: "1",
+		Chains: []model.Chain{{
+			Name: "log",
+			Tests: []model.Test{{
+				ID: "TC-L", Mode: "http",
+				HTTP: &model.HTTPSpec{
+					Method: "GET",
+					URL:    srv.URL,
+				},
+				PreScript:  `console.log('pre-here');`,
+				PostScript: `console.log('post-here'); vars.ok = response.json.ok;`,
+			}},
+		}},
+	}
+	lg := &capturingLogger{}
+	e := New(cfg, Options{Logger: lg})
+	rep := e.RunChain(context.Background(), 0)
+	if rep.Tests[0].ExecError != nil {
+		t.Fatalf("exec: %v", rep.Tests[0].ExecError)
+	}
+
+	got := strings.Join(lg.phases(), ",")
+	for _, want := range []string{"pre", "console", "request", "response", "post"} {
+		if !strings.Contains(got, want) {
+			t.Errorf("logger missed phase %q — saw: %s", want, got)
+		}
+	}
+}
+
+func TestChainParamOverride_WinsOverDefault(t *testing.T) {
+	// Chain-scope param `who` defaults to "yaml"; UI override to "ui".
+	// Test body echoes it back so we can assert what the executor saw.
+	var seen map[string]any
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&seen)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = io.WriteString(w, `{}`)
+	}))
+	defer srv.Close()
+
+	cfg := &model.Config{
+		Version: "1",
+		Chains: []model.Chain{{
+			Name: "params",
+			Params: map[string]model.Input{
+				"who": {Type: "text", Default: "yaml"},
+			},
+			Tests: []model.Test{{
+				ID: "TC-P", Mode: "http",
+				HTTP: &model.HTTPSpec{
+					Method: "POST", URL: srv.URL,
+					Body: map[string]any{"who": "${params.who}"},
+				},
+			}},
+		}},
+	}
+	e := New(cfg, Options{})
+
+	// First run — default from yaml wins.
+	e.RunChain(context.Background(), 0)
+	if seen["who"] != "yaml" {
+		t.Fatalf("without override, body.who=%#v", seen["who"])
+	}
+	// Now set an override and re-run.
+	e.SetChainParamOverride(0, "who", "ui")
+	e.RunChain(context.Background(), 0)
+	if seen["who"] != "ui" {
+		t.Fatalf("with override, body.who=%#v", seen["who"])
+	}
+	// Reset drops it.
+	e.ResetChainParamOverrides(0)
+	e.RunChain(context.Background(), 0)
+	if seen["who"] != "yaml" {
+		t.Fatalf("after reset, body.who=%#v", seen["who"])
 	}
 }
 

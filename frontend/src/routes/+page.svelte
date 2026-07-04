@@ -3,22 +3,48 @@
 	// eslint-disable-next-line @typescript-eslint/ban-ts-comment
 	// @ts-ignore: types provided by the wails runtime.
 	import { Events } from '@wailsio/runtime';
-	import { AppService, type LoadResult } from '$lib/bindings/github.com/alphanusa/uatron';
+	import {
+		AppService,
+		type LoadResult,
+		type SessionState,
+		type TestReport,
+		type Verdict,
+		type LogEvent,
+	} from '$lib/bindings/github.com/alphanusa/uatron';
 	import Preview from '$lib/preview/Preview.svelte';
+	import RunPanel from '$lib/run/RunPanel.svelte';
+	import VarsInspector from '$lib/run/VarsInspector.svelte';
+	import LogPanel from '$lib/run/LogPanel.svelte';
 
+	// --- Load / watcher state (shared with Preview) ---------------------
 	let backend = $state<string>('...');
 	let backendOk = $state<boolean>(false);
 	let path = $state<string>('docs/uat.yml');
 	let result = $state<LoadResult | null>(null);
-	let lastValidResult = $state<LoadResult | null>(null); // keeps Preview stable during transient parse errors
+	let lastValidResult = $state<LoadResult | null>(null);
 	let loading = $state<boolean>(false);
 	let callError = $state<string>('');
-
-	let drawerOpen = $state<boolean>(true);
-	let activeTab = $state<'lint' | 'source' | 'error'>('lint');
 	let watching = $state<boolean>(false);
 
+	// --- Run state ------------------------------------------------------
+	type Mode = 'preview' | 'run';
+	let mode = $state<Mode>('preview');
+	let session = $state<SessionState | null>(null);
+	// reports keyed by [ci][ti] — mirrors engine's index scheme.
+	let reports = $state<Record<number, Record<number, TestReport>>>({});
+	let logs = $state<LogEvent[]>([]);
+	let runningChainIdx = $state<number | null>(null);
+	let runningTestIdx = $state<number | null>(null);
+	let inspectorChain = $state<number>(0);
+
+	// Drawer + tabs.
+	let drawerOpen = $state<boolean>(true);
+	let activeTab = $state<'log' | 'lint' | 'source' | 'error'>('lint');
+
 	let unsubChanged: (() => void) | null = null;
+	let unsubLog: (() => void) | null = null;
+
+	const LOG_CAP = 500;
 
 	onMount(async () => {
 		try {
@@ -29,8 +55,6 @@
 			backendOk = false;
 			console.error(e);
 		}
-		// Subscribe once; the handler always uses the current `path` value
-		// (Svelte 5 closures see the reactive $state variable, not a snapshot).
 		unsubChanged = Events.On(
 			'uat:changed',
 			(ev: { data?: unknown }) => {
@@ -38,11 +62,25 @@
 				void load({ silent: true });
 			},
 		) as unknown as () => void;
+		unsubLog = Events.On('run:log', (ev: { data?: LogEvent | LogEvent[] }) => {
+			const payload = ev?.data;
+			if (!payload) return;
+			const arr = Array.isArray(payload) ? payload : [payload];
+			logs = [...logs, ...arr];
+			if (logs.length > LOG_CAP) logs = logs.slice(logs.length - LOG_CAP);
+		}) as unknown as () => void;
 	});
 
 	onDestroy(() => {
-		if (unsubChanged) {
-			try { unsubChanged(); } catch { /* noop */ }
+		try {
+			unsubChanged?.();
+		} catch {
+			/* noop */
+		}
+		try {
+			unsubLog?.();
+		} catch {
+			/* noop */
 		}
 		void AppService.UnwatchYAML().catch(() => {});
 	});
@@ -56,10 +94,6 @@
 			if (r?.model && !r.error) {
 				lastValidResult = r;
 			}
-			if (r?.source) {
-				console.log('[UATron] Source() length =', r.source.length);
-			}
-			// Rearm the watcher on the current path (first-load or path change).
 			try {
 				await AppService.WatchYAML(path);
 				watching = true;
@@ -67,6 +101,10 @@
 				console.warn('[UATron] WatchYAML failed', werr);
 				watching = false;
 			}
+			// A fresh Load rebuilds the engine on the backend; refresh
+			// session state to pick up cleared verdicts / vars.
+			await refreshSession();
+			reports = {};
 		} catch (e) {
 			callError = String(e);
 			result = null;
@@ -75,8 +113,18 @@
 		}
 	}
 
-	// Auto-switch to Error tab when a parse error appears; back to Lint
-	// when it clears.
+	async function refreshSession() {
+		try {
+			session = await AppService.SessionState();
+			if (session && inspectorChain >= (result?.model?.chains?.length ?? 0)) {
+				inspectorChain = 0;
+			}
+		} catch (e) {
+			console.warn('[UATron] SessionState failed', e);
+		}
+	}
+
+	// Auto-switch drawer to Error when a parse error appears.
 	$effect(() => {
 		if (result?.error) activeTab = 'error';
 		else if (activeTab === 'error') activeTab = 'lint';
@@ -84,10 +132,148 @@
 
 	const lintCount = $derived(result?.lint?.length ?? 0);
 	const hasError = $derived(!!result?.error);
-
-	// Preview shows the last known-good model — otherwise a transient
-	// parse error (e.g. mid-edit) would wipe the Preview.
 	const previewModel = $derived(result?.model ?? lastValidResult?.model ?? null);
+
+	function storeReport(rep: TestReport) {
+		const ci = rep.chain_index;
+		const ti = rep.test_index;
+		const nextChain = { ...(reports[ci] ?? {}), [ti]: rep };
+		reports = { ...reports, [ci]: nextChain };
+	}
+
+	async function runTest(ci: number, ti: number) {
+		runningChainIdx = ci;
+		runningTestIdx = ti;
+		try {
+			const rep = await AppService.RunTest(ci, ti);
+			if (rep) storeReport(rep);
+		} catch (e) {
+			console.error('[UATron] RunTest', e);
+		} finally {
+			runningChainIdx = null;
+			runningTestIdx = null;
+			await refreshSession();
+		}
+	}
+
+	async function runChain(ci: number) {
+		runningChainIdx = ci;
+		runningTestIdx = null;
+		try {
+			const rep = await AppService.RunChain(ci);
+			if (rep) {
+				for (const t of rep.tests) storeReport(t);
+			}
+		} catch (e) {
+			console.error('[UATron] RunChain', e);
+		} finally {
+			runningChainIdx = null;
+			runningTestIdx = null;
+			await refreshSession();
+		}
+	}
+
+	async function runFrom(ci: number, ti: number) {
+		runningChainIdx = ci;
+		runningTestIdx = ti;
+		try {
+			const rep = await AppService.RunFrom(ci, ti);
+			if (rep) {
+				for (const t of rep.tests) storeReport(t);
+			}
+		} catch (e) {
+			console.error('[UATron] RunFrom', e);
+		} finally {
+			runningChainIdx = null;
+			runningTestIdx = null;
+			await refreshSession();
+		}
+	}
+
+	async function runAll() {
+		runningChainIdx = -1; // sentinel: "some chain is running"
+		try {
+			const rep = await AppService.RunAll();
+			if (rep) {
+				for (const chain of rep.chains) {
+					for (const t of chain.tests) storeReport(t);
+				}
+			}
+		} catch (e) {
+			console.error('[UATron] RunAll', e);
+		} finally {
+			runningChainIdx = null;
+			runningTestIdx = null;
+			await refreshSession();
+		}
+	}
+
+	async function resetChain(ci: number) {
+		try {
+			await AppService.ResetChain(ci);
+		} catch (e) {
+			console.error('[UATron] ResetChain', e);
+		}
+		reports = { ...reports, [ci]: {} };
+		await refreshSession();
+	}
+
+	async function resetAll() {
+		try {
+			await AppService.ResetAll();
+		} catch (e) {
+			console.error('[UATron] ResetAll', e);
+		}
+		reports = {};
+		await refreshSession();
+	}
+
+	async function setVerdict(ci: number, ti: number, value: string, note: string) {
+		try {
+			await AppService.SetVerdict(ci, ti, value, note);
+		} catch (e) {
+			console.error('[UATron] SetVerdict', e);
+			return;
+		}
+		// Optimistic update to session.verdicts so the UI reflects the
+		// change without a round-trip.
+		const cur: SessionState = session ?? {
+			chain_params: {},
+			verdicts: {},
+			vars: {},
+			global: {},
+			env_name: 'default',
+		};
+		const cv: Record<number, Verdict> = { ...(cur.verdicts?.[ci] ?? {}) };
+		if (value === '' && note === '') {
+			delete cv[ti];
+		} else {
+			cv[ti] = { value, note, at: new Date().toISOString() };
+		}
+		session = { ...cur, verdicts: { ...(cur.verdicts ?? {}), [ci]: cv } };
+	}
+
+	async function setChainParam(ci: number, name: string, value: unknown) {
+		try {
+			await AppService.SetChainParam(ci, name, value);
+		} catch (e) {
+			console.error('[UATron] SetChainParam', e);
+			return;
+		}
+		const cur: SessionState = session ?? {
+			chain_params: {},
+			verdicts: {},
+			vars: {},
+			global: {},
+			env_name: 'default',
+		};
+		const cp: Record<string, unknown> = { ...(cur.chain_params?.[ci] ?? {}), [name]: value };
+		session = { ...cur, chain_params: { ...(cur.chain_params ?? {}), [ci]: cp } };
+	}
+
+	function clearLog() {
+		logs = [];
+	}
 </script>
 
 <div class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans">
@@ -103,10 +289,26 @@
 				UA<span class="text-[var(--color-accent)]">Tron</span>
 			</span>
 		</div>
+		<div class="mode-toggle">
+			<button
+				class={mode === 'preview' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => (mode = 'preview')}>Preview</button
+			>
+			<button
+				class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => {
+					mode = 'run';
+					activeTab = 'log';
+					drawerOpen = true;
+					void refreshSession();
+				}}>Run</button
+			>
+		</div>
 		<span
 			class="text-[11px] font-mono text-[var(--color-faint)] pl-3 border-l border-[var(--color-border)]"
+			title="Verdict tersimpan hanya di memori sampai Step 10."
 		>
-			Step 0 / 1 / 2 shell
+			MVP · verdict in-memory
 		</span>
 		<div
 			class="ml-auto flex items-center gap-2 text-[11.5px] font-mono {backendOk
@@ -164,8 +366,8 @@
 		</span>
 	</div>
 
-	<!-- Preview area -->
-	<main class="flex-1 min-h-0 overflow-auto bg-[var(--color-surface)]">
+	<!-- Main -->
+	<main class="flex-1 min-h-0 overflow-hidden bg-[var(--color-surface)]">
 		{#if callError}
 			<div class="p-4">
 				<div class="rounded-md border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-3">
@@ -173,8 +375,39 @@
 					<pre class="mt-2 text-[11.5px] font-mono whitespace-pre-wrap">{callError}</pre>
 				</div>
 			</div>
+		{:else if mode === 'preview'}
+			<div class="h-full overflow-auto">
+				<Preview model={previewModel} />
+			</div>
 		{:else}
-			<Preview model={previewModel} />
+			<div class="h-full grid grid-cols-[1fr_300px]">
+				<div class="overflow-auto">
+					<RunPanel
+						model={previewModel}
+						{reports}
+						verdicts={session?.verdicts ?? {}}
+						chainParams={session?.chain_params ?? {}}
+						{runningChainIdx}
+						{runningTestIdx}
+						onRunAll={runAll}
+						onResetAll={resetAll}
+						onRunChain={runChain}
+						onResetChain={resetChain}
+						onRunTest={runTest}
+						onRunFrom={runFrom}
+						onVerdict={setVerdict}
+						onSetChainParam={setChainParam}
+					/>
+				</div>
+				<VarsInspector
+					model={previewModel}
+					bind:selectedChain={inspectorChain}
+					vars={session?.vars ?? {}}
+					globals={session?.global ?? {}}
+					chainParams={session?.chain_params ?? {}}
+					envName={session?.env_name ?? 'default'}
+				/>
+			</div>
 		{/if}
 	</main>
 
@@ -184,6 +417,21 @@
 		style="height: {drawerOpen ? '220px' : '36px'};"
 	>
 		<div class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 h-9 shrink-0">
+			<button
+				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+				'log'
+					? 'bg-white text-[var(--color-ink)] border border-[var(--color-border)]'
+					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
+				onclick={() => {
+					activeTab = 'log';
+					drawerOpen = true;
+				}}
+			>
+				Log
+				{#if logs.length}
+					<span class="ml-1 text-[10px] text-[var(--color-faint)]">{logs.length}</span>
+				{/if}
+			</button>
 			<button
 				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
@@ -228,6 +476,13 @@
 					Error
 				</button>
 			{/if}
+			{#if activeTab === 'log' && logs.length}
+				<button
+					class="ml-2 rounded px-2 py-1 text-[11px] font-mono text-[var(--color-dim)] hover:text-[var(--color-ink)]"
+					onclick={clearLog}
+					title="Clear log">Clear</button
+				>
+			{/if}
 			<button
 				class="ml-auto rounded px-2 py-1 text-[11.5px] font-mono text-[var(--color-dim)] hover:text-[var(--color-ink)]"
 				onclick={() => (drawerOpen = !drawerOpen)}
@@ -238,60 +493,70 @@
 		</div>
 
 		{#if drawerOpen}
-			<div class="flex-1 overflow-auto p-3">
-				{#if activeTab === 'lint'}
-					{#if result?.lint?.length}
-						<ul class="space-y-1.5">
-							{#each result.lint as iss, i (i)}
-								<li
-									class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[12px]"
-								>
-									<div class="flex items-center gap-2">
-										<span
-											class="rounded px-1.5 py-0.5 text-[10.5px] font-mono {iss.severity ===
-											'error'
-												? 'bg-[var(--color-fail-bg)] text-[var(--color-fail)]'
-												: 'bg-[var(--color-run-bg)] text-[var(--color-run)]'}">{iss.severity}</span
-										>
-										<span class="font-mono text-[11px] text-[var(--color-dim)]">{iss.rule}</span>
-										<span class="ml-auto font-mono text-[11px] text-[var(--color-faint)]"
-											>L{iss.line}:{iss.col}</span
-										>
-									</div>
-									<p class="mt-1">{iss.message}</p>
-									{#if iss.path}
-										<p class="mt-0.5 font-mono text-[10.5px] text-[var(--color-faint)]">
-											{iss.path}
-										</p>
-									{/if}
-								</li>
-							{/each}
-						</ul>
-					{:else if result && !result.error}
-						<p class="text-[12px] text-[var(--color-dim)]">Tidak ada issue.</p>
-					{:else}
-						<p class="text-[12px] text-[var(--color-faint)]">—</p>
-					{/if}
+			<div class="flex-1 overflow-hidden">
+				{#if activeTab === 'log'}
+					<LogPanel lines={logs} />
+				{:else if activeTab === 'lint'}
+					<div class="h-full overflow-auto p-3">
+						{#if result?.lint?.length}
+							<ul class="space-y-1.5">
+								{#each result.lint as iss, i (i)}
+									<li
+										class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[12px]"
+									>
+										<div class="flex items-center gap-2">
+											<span
+												class="rounded px-1.5 py-0.5 text-[10.5px] font-mono {iss.severity ===
+												'error'
+													? 'bg-[var(--color-fail-bg)] text-[var(--color-fail)]'
+													: 'bg-[var(--color-run-bg)] text-[var(--color-run)]'}">{iss.severity}</span
+											>
+											<span class="font-mono text-[11px] text-[var(--color-dim)]">{iss.rule}</span>
+											<span class="ml-auto font-mono text-[11px] text-[var(--color-faint)]"
+												>L{iss.line}:{iss.col}</span
+											>
+										</div>
+										<p class="mt-1">{iss.message}</p>
+										{#if iss.path}
+											<p class="mt-0.5 font-mono text-[10.5px] text-[var(--color-faint)]">
+												{iss.path}
+											</p>
+										{/if}
+									</li>
+								{/each}
+							</ul>
+						{:else if result && !result.error}
+							<p class="text-[12px] text-[var(--color-dim)]">Tidak ada issue.</p>
+						{:else}
+							<p class="text-[12px] text-[var(--color-faint)]">—</p>
+						{/if}
+					</div>
 				{:else if activeTab === 'source'}
-					{#if result?.source}
-						<pre
-							class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[11px] font-mono whitespace-pre-wrap">{result.source}</pre>
-					{:else}
-						<p class="text-[12px] text-[var(--color-faint)]">—</p>
-					{/if}
+					<div class="h-full overflow-auto p-3">
+						{#if result?.source}
+							<pre
+								class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[11px] font-mono whitespace-pre-wrap">{result.source}</pre>
+						{:else}
+							<p class="text-[12px] text-[var(--color-faint)]">—</p>
+						{/if}
+					</div>
 				{:else if activeTab === 'error'}
-					{#if result?.error}
-						<div class="rounded-md border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-3">
-							<p class="font-mono text-[11.5px]">
-								{result.error.path}:{result.error.line}:{result.error.col}
-							</p>
-							<p class="mt-1 text-[12px]">{result.error.reason}</p>
-							{#if result.error.annotated}
-								<pre
-									class="mt-2 overflow-auto rounded bg-white/70 p-2 text-[11px] font-mono">{result.error.annotated}</pre>
-							{/if}
-						</div>
-					{/if}
+					<div class="h-full overflow-auto p-3">
+						{#if result?.error}
+							<div
+								class="rounded-md border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-3"
+							>
+								<p class="font-mono text-[11.5px]">
+									{result.error.path}:{result.error.line}:{result.error.col}
+								</p>
+								<p class="mt-1 text-[12px]">{result.error.reason}</p>
+								{#if result.error.annotated}
+									<pre
+										class="mt-2 overflow-auto rounded bg-white/70 p-2 text-[11px] font-mono">{result.error.annotated}</pre>
+								{/if}
+							</div>
+						{/if}
+					</div>
 				{/if}
 			</div>
 		{/if}

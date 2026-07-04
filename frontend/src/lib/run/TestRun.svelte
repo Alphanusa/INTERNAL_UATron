@@ -1,0 +1,225 @@
+<script lang="ts">
+	import type { Test, TestReport, Verdict } from '$lib/bindings/github.com/alphanusa/uatron';
+
+	// One test row inside a chain. Keeps its own expand/collapse state.
+	// Verdict + note editing bubble up via callbacks so the parent stays
+	// the single source of truth.
+	let {
+		test,
+		testIndex,
+		report,
+		verdict,
+		running,
+		onRun,
+		onRunFrom,
+		onVerdict,
+	}: {
+		test: Test;
+		testIndex: number;
+		report: TestReport | null;
+		verdict: Verdict | null;
+		running: boolean;
+		onRun: () => void;
+		onRunFrom: () => void;
+		onVerdict: (value: string, note: string) => void;
+	} = $props();
+
+	let expanded = $state<boolean>(false);
+	let bodyTab = $state<'json' | 'raw'>('json');
+
+	const modePillClass = $derived.by(() => {
+		if (test.mode === 'http') return 'pill-http';
+		if (test.mode === 'command') return 'pill-cmd';
+		return 'pill-idle';
+	});
+
+	const statusChip = $derived.by(() => {
+		if (running) return { cls: 'chip-run', text: 'running' };
+		if (report?.exec_error) return { cls: 'chip-fail', text: 'exec-error' };
+		if (report?.http || report?.command) return { cls: 'chip-idle', text: 'done' };
+		return { cls: 'chip-idle', text: 'idle' };
+	});
+
+	const verdictValue = $derived(verdict?.value ?? '');
+	const verdictNote = $derived(verdict?.note ?? '');
+
+	// Debounce note edits so we don't spam SetVerdict.
+	let noteDraft = $state<string>('');
+	$effect(() => {
+		noteDraft = verdictNote;
+	});
+	let noteTimer: number | null = null;
+	function scheduleNote() {
+		if (noteTimer !== null) clearTimeout(noteTimer);
+		noteTimer = setTimeout(() => {
+			onVerdict(verdictValue, noteDraft);
+			noteTimer = null;
+		}, 300) as unknown as number;
+	}
+
+	function setVerdict(v: string) {
+		const next = verdictValue === v ? '' : v;
+		onVerdict(next, next === '' ? '' : noteDraft);
+	}
+
+	function fmtHeaders(h: Record<string, string[]> | undefined): string {
+		if (!h) return '';
+		return Object.entries(h)
+			.map(([k, vs]) => `${k}: ${vs.join(', ')}`)
+			.join('\n');
+	}
+</script>
+
+<article class="pv-card">
+	<header class="flex items-center gap-2 flex-wrap">
+		<span class="font-mono text-[12px] font-semibold text-[var(--color-ink)]">{test.id}</span>
+		<span class={modePillClass}>{test.mode || '?'}</span>
+		<span class="text-[13px] font-medium truncate">{test.name}</span>
+		{#if test.module}
+			<span class="ml-2 font-mono text-[10.5px] text-[var(--color-faint)]">{test.module}</span>
+		{/if}
+		<span class="ml-auto {statusChip.cls}">{statusChip.text}</span>
+		<button class="btn-run" onclick={onRun} disabled={running}>
+			▶ Run
+		</button>
+		<button class="btn-ghost" onclick={onRunFrom} disabled={running} title="Run from here">
+			Run from
+		</button>
+	</header>
+
+	<div class="mt-2 space-y-2">
+		{#if test.description}
+			<p class="pv-desc">{test.description}</p>
+		{/if}
+		{#if test.expected}
+			<div class="grid grid-cols-[84px_1fr] gap-2 items-start">
+				<span class="pv-label pt-0.5">Diharapkan</span>
+				<p class="pv-expected">{test.expected}</p>
+			</div>
+		{/if}
+
+		<!-- Actual result — collapsed by default. -->
+		<div>
+			<button
+				class="text-[11.5px] font-mono uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)]"
+				onclick={() => (expanded = !expanded)}
+			>
+				Hasil aktual {expanded ? '▾' : '▸'}
+				{#if report?.duration_ms != null}
+					<span class="ml-2 text-[10.5px] text-[var(--color-faint)]"
+						>{report.duration_ms}ms</span
+					>
+				{/if}
+			</button>
+			{#if expanded}
+				<div class="mt-2 space-y-2">
+					{#if !report}
+						<p class="text-[12px] text-[var(--color-faint)]">Belum di-run.</p>
+					{:else if report.exec_error}
+						<div
+							class="rounded-md border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2.5"
+						>
+							<p class="text-[12px] font-mono text-[var(--color-fail)]">
+								Exec error · {report.exec_error.stage}
+							</p>
+							<p class="mt-1 text-[12px]">{report.exec_error.reason}</p>
+						</div>
+					{:else if report.http}
+						<div class="text-[11.5px] font-mono text-[var(--color-dim)]">
+							{report.http.status}
+							{report.http.status_text} · {report.http.duration_ms}ms
+						</div>
+						<div class="flex items-center gap-1">
+							<button
+								class="rounded px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider {bodyTab ===
+								'json'
+									? 'bg-white border border-[var(--color-border)]'
+									: 'text-[var(--color-dim)]'}"
+								onclick={() => (bodyTab = 'json')}
+								disabled={report.http.json == null}>JSON</button
+							>
+							<button
+								class="rounded px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider {bodyTab ===
+								'raw'
+									? 'bg-white border border-[var(--color-border)]'
+									: 'text-[var(--color-dim)]'}"
+								onclick={() => (bodyTab = 'raw')}>Body</button
+							>
+						</div>
+						{#if bodyTab === 'json' && report.http.json != null}
+							<pre
+								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(
+									report.http.json,
+									null,
+									2,
+								)}</pre>
+						{:else}
+							<pre
+								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
+									.http.body || '(empty)'}</pre>
+						{/if}
+						<details class="text-[11.5px]">
+							<summary class="cursor-pointer text-[var(--color-dim)]">Headers</summary>
+							<pre
+								class="mt-1 max-h-40 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 font-mono whitespace-pre-wrap">{fmtHeaders(
+									report.http.headers,
+								)}</pre>
+						</details>
+					{:else if report.command}
+						<div class="text-[11.5px] font-mono text-[var(--color-dim)]">
+							exit {report.command.exit_code} · {report.command.duration_ms}ms
+						</div>
+						{#if report.command.stdout}
+							<div>
+								<p class="pv-label">stdout</p>
+								<pre
+									class="max-h-48 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
+										.command.stdout}</pre>
+							</div>
+						{/if}
+						{#if report.command.stderr}
+							<div>
+								<p class="pv-label">stderr</p>
+								<pre
+									class="max-h-48 overflow-auto rounded border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
+										.command.stderr}</pre>
+							</div>
+						{/if}
+					{/if}
+				</div>
+			{/if}
+		</div>
+
+		<!-- Verdict selector. -->
+		<div class="mt-2 flex flex-wrap items-center gap-2">
+			<span class="pv-label">Verdict</span>
+			<button
+				class="{verdictValue === 'pass' ? 'chip-pass' : 'chip-idle'}"
+				onclick={() => setVerdict('pass')}
+				title="Pass">Pass</button
+			>
+			<button
+				class="{verdictValue === 'failed' ? 'chip-fail' : 'chip-idle'}"
+				onclick={() => setVerdict('failed')}
+				title="Failed">Failed</button
+			>
+			<button
+				class="{verdictValue === 'skip' ? 'chip-skip' : 'chip-idle'}"
+				onclick={() => setVerdict('skip')}
+				title="Skip">Skip</button
+			>
+			{#if verdictValue === ''}
+				<span class="text-[11px] font-mono text-[var(--color-faint)]">belum dinilai</span>
+			{/if}
+		</div>
+		{#if verdictValue !== ''}
+			<textarea
+				bind:value={noteDraft}
+				oninput={scheduleNote}
+				placeholder="Catatan (opsional)"
+				class="w-full mt-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				rows="2"
+			></textarea>
+		{/if}
+	</div>
+</article>

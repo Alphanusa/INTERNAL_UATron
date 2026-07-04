@@ -95,6 +95,87 @@ export interface LoadResult {
 	error?: ParseError;
 }
 
+// ---------------- Run-time types ------------------------------------------
+
+export interface HTTPResult {
+	status: number;
+	status_text: string;
+	headers: Record<string, string[]>;
+	body: string;
+	json?: unknown;
+	duration_ms: number;
+}
+
+export interface CommandResult {
+	exit_code: number;
+	stdout: string;
+	stderr: string;
+	duration_ms: number;
+}
+
+export interface RunError {
+	stage: string; // template | start | wait | io | network
+	reason: string;
+}
+
+export interface ScriptReport {
+	log_lines: string[];
+	threw?: boolean;
+	err?: string;
+}
+
+export interface TestReport {
+	chain_index: number;
+	test_index: number;
+	test_id: string;
+	test_name: string;
+	mode: string;
+	http?: HTTPResult;
+	command?: CommandResult;
+	exec_error?: RunError;
+	pre_script?: ScriptReport;
+	post_script?: ScriptReport;
+	params: Record<string, unknown>;
+	vars_after: Record<string, unknown>;
+	duration_ms: number;
+}
+
+export interface ChainReport {
+	chain_index: number;
+	name: string;
+	tests: TestReport[];
+	vars_after: Record<string, unknown>;
+}
+
+export interface RunReport {
+	chains: ChainReport[];
+}
+
+export interface Verdict {
+	value: string; // "" | "pass" | "failed" | "skip"
+	note: string;
+	at: string; // RFC3339 timestamp
+}
+
+export interface SessionState {
+	chain_params: Record<number, Record<string, unknown>>;
+	verdicts: Record<number, Record<number, Verdict>>;
+	vars: Record<number, Record<string, unknown>>;
+	global: Record<string, unknown>;
+	env_name: string;
+}
+
+export interface LogEvent {
+	chain_index: number;
+	test_index: number;
+	phase: string;
+	kind: string;
+	message: string;
+	ts: number;
+}
+
+// ---------------- Binding stubs ------------------------------------------
+
 export function Ping(): $CancellablePromise<string> {
 	return $Call.ByName("main.AppService.Ping");
 }
@@ -109,4 +190,40 @@ export function WatchYAML(path: string): $CancellablePromise<void> {
 
 export function UnwatchYAML(): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.UnwatchYAML");
+}
+
+export function SessionState(): $CancellablePromise<SessionState> {
+	return $Call.ByName("main.AppService.SessionState");
+}
+
+export function SetChainParam(ci: number, name: string, value: unknown): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SetChainParam", ci, name, value);
+}
+
+export function SetVerdict(ci: number, ti: number, value: string, note: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SetVerdict", ci, ti, value, note);
+}
+
+export function RunTest(ci: number, ti: number): $CancellablePromise<TestReport> {
+	return $Call.ByName("main.AppService.RunTest", ci, ti);
+}
+
+export function RunChain(ci: number): $CancellablePromise<ChainReport> {
+	return $Call.ByName("main.AppService.RunChain", ci);
+}
+
+export function RunFrom(ci: number, ti: number): $CancellablePromise<ChainReport> {
+	return $Call.ByName("main.AppService.RunFrom", ci, ti);
+}
+
+export function RunAll(): $CancellablePromise<RunReport> {
+	return $Call.ByName("main.AppService.RunAll");
+}
+
+export function ResetChain(ci: number): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.ResetChain", ci);
+}
+
+export function ResetAll(): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.ResetAll");
 }
