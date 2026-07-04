@@ -444,21 +444,26 @@
 	// PatchTestField which mutates the AST + persists. Response carries
 	// the fresh source + model — adopt both so Code editor buffer stays
 	// in sync (user isn't looking at it while in Form).
+	function adoptResult(r: LoadResult | null, okStatus: string) {
+		if (!r) return;
+		if (r.error) {
+			saveStatus = `error: ${r.error.reason}`;
+			setTimeout(() => (saveStatus = ''), 2500);
+			return;
+		}
+		result = r;
+		lastValidResult = r;
+		editorSource = r.source ?? '';
+		editorDirty = false;
+		editorError = null;
+		saveStatus = okStatus;
+		setTimeout(() => (saveStatus = ''), 1500);
+	}
+
 	async function onFormPatch(ci: number, ti: number, subPath: string, value: unknown) {
 		try {
 			const r = await AppService.PatchTestField(ci, ti, subPath, JSON.stringify(value));
-			if (r.error) {
-				saveStatus = `error: ${r.error.reason}`;
-				setTimeout(() => (saveStatus = ''), 2500);
-				return;
-			}
-			result = r;
-			lastValidResult = r;
-			editorSource = r.source ?? '';
-			editorDirty = false;
-			editorError = null;
-			saveStatus = 'tersimpan';
-			setTimeout(() => (saveStatus = ''), 1500);
+			adoptResult(r, 'tersimpan');
 		} catch (e) {
 			console.error('[UATron] PatchTestField', e);
 		}
@@ -467,20 +472,54 @@
 	async function onFormModeSwitch(ci: number, ti: number, newMode: string) {
 		try {
 			const r = await AppService.PatchTestMode(ci, ti, newMode);
-			if (r.error) {
-				saveStatus = `error: ${r.error.reason}`;
-				setTimeout(() => (saveStatus = ''), 2500);
-				return;
-			}
-			result = r;
-			lastValidResult = r;
-			editorSource = r.source ?? '';
-			editorDirty = false;
-			editorError = null;
-			saveStatus = 'mode switched';
-			setTimeout(() => (saveStatus = ''), 1500);
+			adoptResult(r, 'mode switched');
 		} catch (e) {
 			console.error('[UATron] PatchTestMode', e);
+		}
+	}
+
+	async function onFormChainPatch(ci: number, subPath: string, value: unknown) {
+		try {
+			const r = await AppService.PatchChainField(ci, subPath, JSON.stringify(value));
+			adoptResult(r, 'tersimpan');
+		} catch (e) {
+			console.error('[UATron] PatchChainField', e);
+		}
+	}
+
+	async function onFormAddChain(name: string) {
+		try {
+			const r = await AppService.AddChain(name);
+			adoptResult(r, 'chain ditambah');
+		} catch (e) {
+			console.error('[UATron] AddChain', e);
+		}
+	}
+
+	async function onFormDeleteChain(ci: number) {
+		try {
+			const r = await AppService.DeleteChain(ci);
+			adoptResult(r, 'chain dihapus');
+		} catch (e) {
+			console.error('[UATron] DeleteChain', e);
+		}
+	}
+
+	async function onFormAddTest(ci: number, id: string, name: string) {
+		try {
+			const r = await AppService.AddTest(ci, id, name);
+			adoptResult(r, 'test ditambah');
+		} catch (e) {
+			console.error('[UATron] AddTest', e);
+		}
+	}
+
+	async function onFormDeleteTest(ci: number, ti: number) {
+		try {
+			const r = await AppService.DeleteTest(ci, ti);
+			adoptResult(r, 'test dihapus');
+		} catch (e) {
+			console.error('[UATron] DeleteTest', e);
 		}
 	}
 
@@ -799,6 +838,11 @@
 								model={previewModel}
 								onPatch={onFormPatch}
 								onModeSwitch={onFormModeSwitch}
+								onChainPatch={onFormChainPatch}
+								onAddChain={onFormAddChain}
+								onDeleteChain={onFormDeleteChain}
+								onAddTest={onFormAddTest}
+								onDeleteTest={onFormDeleteTest}
 							/>
 						{:else}
 							<YamlEditor

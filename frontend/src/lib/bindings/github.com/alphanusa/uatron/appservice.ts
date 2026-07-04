@@ -231,6 +231,37 @@ export function PatchTestMode(
 	return $Call.ByName("main.AppService.PatchTestMode", chainIdx, testIdx, newMode);
 }
 
+export function PatchChainField(
+	chainIdx: number,
+	subPath: string,
+	valueJSON: string,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.PatchChainField", chainIdx, subPath, valueJSON);
+}
+
+export function AddChain(name: string): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.AddChain", name);
+}
+
+export function DeleteChain(chainIdx: number): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.DeleteChain", chainIdx);
+}
+
+export function AddTest(
+	chainIdx: number,
+	id: string,
+	name: string,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.AddTest", chainIdx, id, name);
+}
+
+export function DeleteTest(
+	chainIdx: number,
+	testIdx: number,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.DeleteTest", chainIdx, testIdx);
+}
+
 export function WatchYAML(path: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.WatchYAML", path);
 }

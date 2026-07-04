@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"sync"
 	"syscall"
 	"time"
@@ -966,6 +967,150 @@ func errResult(err error) *LoadResult {
 		Lint:  []yamlstore.LintIssue{},
 		Error: &yamlstore.ParseError{Reason: err.Error()},
 	}
+}
+
+// chainFieldPathWhitelist restricts what PatchChainField may
+// mutate. The subPath is appended to `$.chains[N].` before goccy
+// resolves it. Kept narrow so structural edits (adding/removing
+// tests) must go through the dedicated add/delete methods.
+var chainFieldPathWhitelist = map[string]struct{}{
+	"name":   {},
+	"params": {},
+	"vars":   {},
+}
+
+// PatchChainField renames or updates a chain-scope field (name,
+// params, vars). Same shape and semantics as PatchTestField —
+// comments on parent MappingValueNode survive, disk persisted,
+// engine + env store re-hydrated on success.
+func (a *AppService) PatchChainField(chainIdx int, subPath, valueJSON string) *LoadResult {
+	if _, ok := chainFieldPathWhitelist[subPath]; !ok {
+		return &LoadResult{
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Reason: fmt.Sprintf("subPath %q not allowed at chain scope", subPath),
+			},
+		}
+	}
+	var value any
+	if err := json.Unmarshal([]byte(valueJSON), &value); err != nil {
+		return &LoadResult{
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Reason: "invalid JSON: " + err.Error(),
+			},
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.patchAndPersistLocked(fmt.Sprintf("$.chains[%d].%s", chainIdx, subPath), value)
+}
+
+// AddChain appends a fresh chain skeleton {name, tests: null} at the
+// end of the chains sequence.
+func (a *AppService) AddChain(name string) *LoadResult {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return errResult(errors.New("chain name kosong"))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errResult(errors.New("no document loaded"))
+	}
+	cfg := a.doc.Model()
+	skeleton := map[string]any{"name": name, "tests": nil}
+	if err := a.doc.InsertSequenceItem("$.chains", len(cfg.Chains), skeleton); err != nil {
+		return errResult(err)
+	}
+	return a.finishPatchLocked()
+}
+
+// DeleteChain removes chains[chainIdx]. Refuses to reduce the chain
+// count below 1 — deleting the last chain would leave the document
+// without any executable content and force the user to Code-edit
+// their way back.
+func (a *AppService) DeleteChain(chainIdx int) *LoadResult {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errResult(errors.New("no document loaded"))
+	}
+	cfg := a.doc.Model()
+	if len(cfg.Chains) <= 1 {
+		return errResult(errors.New("tidak bisa menghapus chain terakhir"))
+	}
+	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
+		return errResult(fmt.Errorf("chain %d out of range", chainIdx))
+	}
+	if err := a.doc.RemoveSequenceItem("$.chains", chainIdx); err != nil {
+		return errResult(err)
+	}
+	return a.finishPatchLocked()
+}
+
+// AddTest appends a test skeleton (mode: http, GET, empty URL) to
+// chains[chainIdx].tests. Special-cases an empty tests: null block
+// by SetPath-replacing the whole tests sequence with a 1-item list,
+// since InsertSequenceItem requires an existing SequenceNode.
+func (a *AppService) AddTest(chainIdx int, id, name string) *LoadResult {
+	id = strings.TrimSpace(id)
+	name = strings.TrimSpace(name)
+	if id == "" {
+		return errResult(errors.New("test id kosong"))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errResult(errors.New("no document loaded"))
+	}
+	cfg := a.doc.Model()
+	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
+		return errResult(fmt.Errorf("chain %d out of range", chainIdx))
+	}
+	skeleton := map[string]any{
+		"id":   id,
+		"name": name,
+		"mode": "http",
+		"http": map[string]any{"method": "GET", "url": ""},
+	}
+	tests := cfg.Chains[chainIdx].Tests
+	testsPath := fmt.Sprintf("$.chains[%d].tests", chainIdx)
+	if len(tests) == 0 {
+		// tests: null → wholesale-replace with a fresh 1-item
+		// sequence. InsertSequenceItem would fail because the current
+		// node isn't a SequenceNode.
+		if err := a.doc.SetPath(testsPath, []map[string]any{skeleton}); err != nil {
+			return errResult(err)
+		}
+	} else {
+		if err := a.doc.InsertSequenceItem(testsPath, len(tests), skeleton); err != nil {
+			return errResult(err)
+		}
+	}
+	return a.finishPatchLocked()
+}
+
+// DeleteTest removes chains[chainIdx].tests[testIdx].
+func (a *AppService) DeleteTest(chainIdx, testIdx int) *LoadResult {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errResult(errors.New("no document loaded"))
+	}
+	cfg := a.doc.Model()
+	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
+		return errResult(fmt.Errorf("chain %d out of range", chainIdx))
+	}
+	tests := cfg.Chains[chainIdx].Tests
+	if testIdx < 0 || testIdx >= len(tests) {
+		return errResult(fmt.Errorf("test %d out of range", testIdx))
+	}
+	testsPath := fmt.Sprintf("$.chains[%d].tests", chainIdx)
+	if err := a.doc.RemoveSequenceItem(testsPath, testIdx); err != nil {
+		return errResult(err)
+	}
+	return a.finishPatchLocked()
 }
 
 // isReadOnlyErr recognises the same signals as

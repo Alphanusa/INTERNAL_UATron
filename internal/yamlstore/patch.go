@@ -8,8 +8,11 @@ package yamlstore
 import (
 	"bytes"
 	"fmt"
+	"slices"
 
 	yaml "github.com/goccy/go-yaml"
+	"github.com/goccy/go-yaml/ast"
+	"github.com/goccy/go-yaml/parser"
 )
 
 // SetPath resolves a goccy YAML path (e.g.
@@ -45,4 +48,82 @@ func (d *Doc) SetPath(path string, value any) error {
 
 func byteReader(b []byte) *bytes.Reader {
 	return bytes.NewReader(b)
+}
+
+// InsertSequenceItem menyisipkan value baru ke posisi index di
+// sequence yang path menunjuk. Path harus resolve ke
+// *ast.SequenceNode (mis. "$.chains" atau "$.chains[0].tests").
+// index == len(Values) → append. Comment pada tetangga tetap.
+// Comment pada item yang baru dibuat tidak muncul.
+func (d *Doc) InsertSequenceItem(path string, index int, value any) error {
+	if d.file == nil {
+		return fmt.Errorf("yamlstore: empty document")
+	}
+	seq, err := d.resolveSequence(path)
+	if err != nil {
+		return err
+	}
+	if index < 0 || index > len(seq.Values) {
+		return fmt.Errorf("yamlstore: index %d out of range [0,%d]", index, len(seq.Values))
+	}
+	// Parse the new item as a fresh yaml fragment; take its top-level
+	// node as our sequence item.
+	bytes, err := yaml.Marshal(value)
+	if err != nil {
+		return fmt.Errorf("yamlstore: marshal value: %w", err)
+	}
+	frag, err := parser.ParseBytes(bytes, 0)
+	if err != nil {
+		return fmt.Errorf("yamlstore: parse fragment: %w", err)
+	}
+	if len(frag.Docs) == 0 || frag.Docs[0].Body == nil {
+		return fmt.Errorf("yamlstore: empty fragment")
+	}
+	newNode := frag.Docs[0].Body
+	seq.Values = slices.Insert(seq.Values, index, newNode)
+	// Keep ValueHeadComments aligned when non-empty — a nil slot
+	// means "no head comment for this item".
+	if len(seq.ValueHeadComments) > 0 {
+		seq.ValueHeadComments = slices.Insert(seq.ValueHeadComments, index, (*ast.CommentGroupNode)(nil))
+	}
+	d.dirty = true
+	return nil
+}
+
+// RemoveSequenceItem menghapus node di index dari sequence pada
+// path. Comment yang menempel pada item itu ikut hilang (plan §15
+// best-effort). Comment tetangga tetap.
+func (d *Doc) RemoveSequenceItem(path string, index int) error {
+	if d.file == nil {
+		return fmt.Errorf("yamlstore: empty document")
+	}
+	seq, err := d.resolveSequence(path)
+	if err != nil {
+		return err
+	}
+	if index < 0 || index >= len(seq.Values) {
+		return fmt.Errorf("yamlstore: index %d out of range [0,%d)", index, len(seq.Values))
+	}
+	seq.Values = slices.Delete(seq.Values, index, index+1)
+	if index < len(seq.ValueHeadComments) {
+		seq.ValueHeadComments = slices.Delete(seq.ValueHeadComments, index, index+1)
+	}
+	d.dirty = true
+	return nil
+}
+
+func (d *Doc) resolveSequence(path string) (*ast.SequenceNode, error) {
+	p, err := yaml.PathString(path)
+	if err != nil {
+		return nil, fmt.Errorf("yamlstore: bad path %q: %w", path, err)
+	}
+	node, err := p.FilterFile(d.file)
+	if err != nil {
+		return nil, fmt.Errorf("yamlstore: resolve %q: %w", path, err)
+	}
+	seq, ok := node.(*ast.SequenceNode)
+	if !ok {
+		return nil, fmt.Errorf("yamlstore: path %q not a sequence (got %T)", path, node)
+	}
+	return seq, nil
 }

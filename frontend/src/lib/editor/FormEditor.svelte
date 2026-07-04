@@ -17,45 +17,69 @@
 		model,
 		onPatch,
 		onModeSwitch,
+		onChainPatch,
+		onAddChain,
+		onDeleteChain,
+		onAddTest,
+		onDeleteTest,
 	}: {
 		model: Config | null;
 		onPatch: (ci: number, ti: number, subPath: string, value: unknown) => Promise<void>;
 		onModeSwitch: (ci: number, ti: number, newMode: string) => Promise<void>;
+		onChainPatch: (ci: number, subPath: string, value: unknown) => Promise<void>;
+		onAddChain: (name: string) => Promise<void>;
+		onDeleteChain: (ci: number) => Promise<void>;
+		onAddTest: (ci: number, id: string, name: string) => Promise<void>;
+		onDeleteTest: (ci: number, ti: number) => Promise<void>;
 	} = $props();
 
-	// Selected test coordinates.
+	// Selected chain + test coordinates. Kept independent so switching
+	// chain doesn't collapse the test dropdown to a global list.
 	let selectedCI = $state<number>(0);
 	let selectedTI = $state<number>(0);
+
+	// Draft chain-scope dirty (rename input), keyed by chain subPath.
+	let chainTimers = $state<Record<string, number>>({});
+	let chainDirty = $state<Record<string, unknown>>({});
 
 	// Debounce timers + dirty drafts, keyed by subPath.
 	let timers = $state<Record<string, number>>({});
 	let dirty = $state<Record<string, unknown>>({});
 
-	const testOptions = $derived.by(() => {
-		if (!model) return [] as { label: string; ci: number; ti: number }[];
-		const out: { label: string; ci: number; ti: number }[] = [];
-		for (let ci = 0; ci < model.chains.length; ci++) {
-			const chain = model.chains[ci];
-			for (let ti = 0; ti < chain.tests.length; ti++) {
-				const test = chain.tests[ti];
-				out.push({
-					label: `C${ci + 1} · ${test.id || `T${ti + 1}`} · ${test.name || '(no name)'}`,
-					ci,
-					ti,
-				});
-			}
-		}
-		return out;
+	const chainOptions = $derived.by(() => {
+		if (!model) return [] as { label: string; ci: number }[];
+		return model.chains.map((chain, ci) => ({
+			label: `C${ci + 1} · ${chain.name || '(no name)'}`,
+			ci,
+		}));
 	});
 
-	// Fallback ke test pertama kalau seleksi keluar range setelah reload.
+	const testOptions = $derived.by(() => {
+		if (!model) return [] as { label: string; ci: number; ti: number }[];
+		const chain = model.chains[selectedCI];
+		if (!chain) return [];
+		return chain.tests.map((test, ti) => ({
+			label: `${test.id || `T${ti + 1}`} · ${test.name || '(no name)'}`,
+			ci: selectedCI,
+			ti,
+		}));
+	});
+
+	// Clamp seleksi kalau chain/test count berubah (delete / reload).
 	$effect(() => {
-		if (!testOptions.length) return;
-		const hit = testOptions.find((o) => o.ci === selectedCI && o.ti === selectedTI);
-		if (!hit) {
-			selectedCI = testOptions[0].ci;
-			selectedTI = testOptions[0].ti;
+		if (!model || !model.chains.length) return;
+		if (selectedCI >= model.chains.length) {
+			selectedCI = model.chains.length - 1;
 		}
+		const chain = model.chains[selectedCI];
+		if (chain && selectedTI >= chain.tests.length) {
+			selectedTI = Math.max(0, chain.tests.length - 1);
+		}
+	});
+
+	const selectedChain = $derived.by(() => {
+		if (!model) return null;
+		return model.chains[selectedCI] ?? null;
 	});
 
 	const selectedTest = $derived.by<Test | null>(() => {
@@ -123,6 +147,86 @@
 				);
 			}, delay) as unknown as number,
 		};
+	}
+
+	// Chain-scope schedule — debounced patch untuk chain.name / dst.
+	function chainCurrentValue(subPath: string, fallback: unknown): unknown {
+		if (subPath in chainDirty) return chainDirty[subPath];
+		if (!selectedChain) return fallback;
+		const parts = subPath.split('.');
+		let node: unknown = selectedChain;
+		for (const p of parts) {
+			if (node == null || typeof node !== 'object') return fallback;
+			node = (node as Record<string, unknown>)[p];
+		}
+		return node ?? fallback;
+	}
+
+	$effect(() => {
+		const keys = Object.keys(chainDirty);
+		if (!keys.length) return;
+		if (!selectedChain) return;
+		let changed = false;
+		const next: Record<string, unknown> = {};
+		for (const k of keys) {
+			const parts = k.split('.');
+			let node: unknown = selectedChain;
+			for (const p of parts) {
+				if (node == null || typeof node !== 'object') {
+					node = undefined;
+					break;
+				}
+				node = (node as Record<string, unknown>)[p];
+			}
+			if (JSON.stringify(node) === JSON.stringify(chainDirty[k])) {
+				changed = true;
+				continue;
+			}
+			next[k] = chainDirty[k];
+		}
+		if (changed) chainDirty = next;
+	});
+
+	function chainSchedule(subPath: string, value: unknown, delay = 300) {
+		chainDirty = { ...chainDirty, [subPath]: value };
+		const prev = chainTimers[subPath];
+		if (prev !== undefined) clearTimeout(prev);
+		chainTimers = {
+			...chainTimers,
+			[subPath]: setTimeout(() => {
+				void onChainPatch(selectedCI, subPath, value);
+				chainTimers = Object.fromEntries(
+					Object.entries(chainTimers).filter(([k]) => k !== subPath),
+				);
+			}, delay) as unknown as number,
+		};
+	}
+
+	// Add / Delete actions.
+	async function handleAddChain() {
+		const name = window.prompt('Nama chain baru:');
+		if (!name) return;
+		await onAddChain(name.trim());
+	}
+	async function handleDeleteChain() {
+		if (!selectedChain) return;
+		if (!(model && model.chains.length > 1)) {
+			window.alert('Tidak bisa menghapus chain terakhir.');
+			return;
+		}
+		if (!window.confirm(`Hapus chain "${selectedChain.name}"?`)) return;
+		await onDeleteChain(selectedCI);
+	}
+	async function handleAddTest() {
+		const id = window.prompt('Test ID (mis. TC-A03):');
+		if (!id) return;
+		const name = window.prompt('Nama test:', 'New test') ?? '';
+		await onAddTest(selectedCI, id.trim(), name.trim());
+	}
+	async function handleDeleteTest() {
+		if (!selectedTest) return;
+		if (!window.confirm(`Hapus test "${selectedTest.id}"?`)) return;
+		await onDeleteTest(selectedCI, selectedTI);
 	}
 
 	// Immediate variant untuk aksi Add/Remove — bukan debounce ketikan.
@@ -302,15 +406,67 @@
 	const HTTP_METHODS = ['GET', 'POST', 'PUT', 'PATCH', 'DELETE', 'HEAD', 'OPTIONS'];
 </script>
 
-{#if !selectedTest}
-	<div class="p-6 text-center text-[13px] text-[var(--color-faint)]">
-		Belum ada test untuk di-edit. Tambahkan chain / test lewat mode Code
-		dulu.
+{#if !model || !model.chains.length}
+	<div class="h-full overflow-auto p-4 space-y-3">
+		<p class="text-[13px] text-[var(--color-dim)] text-center">
+			Belum ada chain. Buat chain dulu.
+		</p>
+		<div class="flex justify-center">
+			<button class="btn-run" onclick={handleAddChain}>+ Chain</button>
+		</div>
 	</div>
 {:else}
 	<div class="h-full overflow-auto p-4 space-y-4">
-		<!-- Test picker -->
+		<!-- Chain picker + add/delete -->
 		<div class="flex items-center gap-2">
+			<label
+				for="fm-chain"
+				class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
+				>Chain</label
+			>
+			<select
+				id="fm-chain"
+				class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				onchange={(e) => {
+					selectedCI = parseInt((e.currentTarget as HTMLSelectElement).value, 10);
+					selectedTI = 0;
+					dirty = {};
+					chainDirty = {};
+				}}
+			>
+				{#each chainOptions as opt (opt.ci)}
+					<option value={opt.ci} selected={opt.ci === selectedCI}>{opt.label}</option>
+				{/each}
+			</select>
+			<button class="btn-ghost" onclick={handleAddChain} title="Tambah chain">+ Chain</button>
+			<button
+				class="btn-ghost"
+				onclick={handleDeleteChain}
+				disabled={!model || model.chains.length <= 1}
+				title="Hapus chain">× Chain</button
+			>
+		</div>
+
+		<!-- Chain rename -->
+		{#if selectedChain}
+			<div class="flex items-center gap-2">
+				<label
+					for="fm-chain-name"
+					class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
+					>Nama chain</label
+				>
+				<input
+					id="fm-chain-name"
+					type="text"
+					class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					value={String(chainCurrentValue('name', ''))}
+					oninput={(e) => chainSchedule('name', (e.currentTarget as HTMLInputElement).value)}
+				/>
+			</div>
+		{/if}
+
+		<!-- Test picker + add/delete -->
+		<div class="flex items-center gap-2 pt-2 border-t border-[var(--color-border)]">
 			<label
 				for="fm-test"
 				class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
@@ -319,23 +475,34 @@
 			<select
 				id="fm-test"
 				class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				disabled={!testOptions.length}
 				onchange={(e) => {
-					const val = (e.currentTarget as HTMLSelectElement).value.split(':');
-					selectedCI = parseInt(val[0], 10);
-					selectedTI = parseInt(val[1], 10);
+					selectedTI = parseInt((e.currentTarget as HTMLSelectElement).value, 10);
 					dirty = {};
 				}}
 			>
-				{#each testOptions as opt (opt.ci + ':' + opt.ti)}
-					<option
-						value="{opt.ci}:{opt.ti}"
-						selected={opt.ci === selectedCI && opt.ti === selectedTI}
-					>
-						{opt.label}
-					</option>
-				{/each}
+				{#if !testOptions.length}
+					<option>(kosong)</option>
+				{:else}
+					{#each testOptions as opt (opt.ci + ':' + opt.ti)}
+						<option value={opt.ti} selected={opt.ti === selectedTI}>{opt.label}</option>
+					{/each}
+				{/if}
 			</select>
+			<button class="btn-ghost" onclick={handleAddTest} title="Tambah test">+ Test</button>
+			<button
+				class="btn-ghost"
+				onclick={handleDeleteTest}
+				disabled={!selectedTest}
+				title="Hapus test">× Test</button
+			>
 		</div>
+
+		{#if !selectedTest}
+			<div class="p-6 text-center text-[13px] text-[var(--color-faint)]">
+				Belum ada test di chain ini. Tekan <strong>+ Test</strong> untuk memulai.
+			</div>
+		{:else}
 
 		<!-- Metadata -->
 		<section class="space-y-2">
@@ -708,5 +875,6 @@
 				></textarea>
 			</div>
 		</section>
+		{/if}
 	</div>
 {/if}
