@@ -4,12 +4,14 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"path/filepath"
 	"sync"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
 
 	"github.com/alphanusa/uatron/internal/engine"
+	"github.com/alphanusa/uatron/internal/environment"
 	"github.com/alphanusa/uatron/internal/model"
 	"github.com/alphanusa/uatron/internal/watcher"
 	"github.com/alphanusa/uatron/internal/yamlstore"
@@ -23,6 +25,32 @@ const EventUATChanged = "uat:changed"
 // EventRunLog carries per-phase log entries out of the engine so the
 // Run UI's Log panel can stream them.
 const EventRunLog = "run:log"
+
+// EventEnvChanged fires whenever the active environment or its stored
+// values change so the frontend can refresh SessionState without polling.
+const EventEnvChanged = "env:changed"
+
+// EnvView is the Wails-serializable snapshot of one environment.
+type EnvView struct {
+	ID     string         `json:"id"`
+	Name   string         `json:"name"`
+	Global map[string]any `json:"global"`
+}
+
+func toEnvView(e *environment.Env) EnvView {
+	if e == nil {
+		return EnvView{}
+	}
+	return EnvView{ID: e.ID, Name: e.Name, Global: e.Global}
+}
+
+func toEnvViews(list []*environment.Env) []EnvView {
+	out := make([]EnvView, 0, len(list))
+	for _, e := range list {
+		out = append(out, toEnvView(e))
+	}
+	return out
+}
 
 // LogEvent is the payload for EventRunLog.
 type LogEvent struct {
@@ -53,6 +81,9 @@ type SessionState struct {
 	Vars        map[int]map[string]any  `json:"vars"`
 	Global      map[string]any          `json:"global"`
 	EnvName     string                  `json:"env_name"`
+	EnvID       string                  `json:"env_id"`
+	Envs        []EnvView               `json:"envs"`
+	GlobalDecl  map[string]model.Input  `json:"global_decl"`
 }
 
 // AppService binds Go methods callable from the frontend via Wails.
@@ -63,9 +94,11 @@ type AppService struct {
 	watcher     *watcher.Watcher
 	watchedPath string
 
-	// Loaded document + engine. Rebuilt on every successful LoadYAML.
-	doc *yamlstore.Doc
-	eng *engine.Engine
+	// Loaded document + engine. Rebuilt on every successful LoadYAML
+	// and every time the active environment changes.
+	doc  *yamlstore.Doc
+	envs *environment.Store
+	eng  *engine.Engine
 
 	// Verdicts are keyed [chainIdx][testIdx]. In-memory only for Step 8;
 	// persistence to env cache lands in Step 10.
@@ -91,9 +124,9 @@ type LoadResult struct {
 // LoadYAML reads a uat.yml from disk, parses it via yamlstore, and
 // returns the model + source + lint issues. Parse failures come back in
 // Error rather than as a Go error so the UI can render position info.
-// On success, it also rebuilds the engine so subsequent Run* calls see
-// the current model and resets the verdict store (loading a new file
-// invalidates old verdicts).
+// On success, it also boots/refreshes the env store (Step 9) and
+// rebuilds the engine so subsequent Run* calls see the current model
+// with the active env's Global values.
 func (a *AppService) LoadYAML(path string) *LoadResult {
 	res := &LoadResult{Path: path, Lint: []yamlstore.LintIssue{}}
 	doc, err := yamlstore.Open(path)
@@ -110,14 +143,80 @@ func (a *AppService) LoadYAML(path string) *LoadResult {
 	res.Lint = yamlstore.Lint(doc)
 
 	a.mu.Lock()
+	defer a.mu.Unlock()
 	a.doc = doc
-	a.eng = engine.New(doc.Model(), engine.Options{
-		EnvName: "default",
+
+	// Boot or refresh the env store. If the yaml moved to a new dir we
+	// start a new store; otherwise Reseed applies key drift.
+	decl := doc.Model().Config.Global
+	if a.envs == nil || !sameDir(a.watchedPath, path) {
+		store, err := environment.Open(path, decl)
+		if err != nil {
+			// Env system failure shouldn't kill parse — surface a lint-
+			// style warning through Error and continue.
+			res.Error = &yamlstore.ParseError{
+				Path:   path,
+				Reason: "environment: " + err.Error(),
+			}
+			return res
+		}
+		a.envs = store
+	} else {
+		a.envs.Reseed(decl)
+	}
+
+	a.rebuildEngineLocked()
+	a.verdicts = map[int]map[int]Verdict{}
+	return res
+}
+
+// sameDir reports whether the two paths sit in the same directory.
+// Used to decide whether to reuse the existing env store.
+func sameDir(a, b string) bool {
+	if a == "" || b == "" {
+		return false
+	}
+	da, _ := filepath.Abs(filepath.Dir(a))
+	db, _ := filepath.Abs(filepath.Dir(b))
+	return da == db
+}
+
+// rebuildEngineLocked constructs a fresh engine.Engine using the doc +
+// active env values. Caller must hold a.mu.
+func (a *AppService) rebuildEngineLocked() {
+	if a.doc == nil || a.envs == nil {
+		a.eng = nil
+		return
+	}
+	act := a.envs.Active()
+	envName := "default"
+	var global map[string]any
+	if act != nil {
+		envName = act.Name
+		global = cloneAnyMap(act.Global)
+	}
+	a.eng = engine.New(a.doc.Model(), engine.Options{
+		EnvName: envName,
+		Global:  global,
 		Logger:  &wailsLogger{},
 	})
-	a.verdicts = map[int]map[int]Verdict{}
-	a.mu.Unlock()
-	return res
+}
+
+func cloneAnyMap(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	out := make(map[string]any, len(m))
+	for k, v := range m {
+		out[k] = v
+	}
+	return out
+}
+
+func emitEnvChanged(view EnvView) {
+	if app := application.Get(); app != nil {
+		app.Event.Emit(EventEnvChanged, view)
+	}
 }
 
 // WatchYAML starts watching a uat.yml file and emits EventUATChanged
@@ -173,6 +272,8 @@ func (a *AppService) SessionState() *SessionState {
 		Vars:        map[int]map[string]any{},
 		Global:      map[string]any{},
 		EnvName:     "default",
+		Envs:        []EnvView{},
+		GlobalDecl:  map[string]model.Input{},
 	}
 	if a.eng == nil {
 		return state
@@ -188,19 +289,129 @@ func (a *AppService) SessionState() *SessionState {
 	if a.doc != nil {
 		cfg := a.doc.Model()
 		if cfg != nil {
-			// Global — start from yaml defaults; env system (Step 9)
-			// will override this.
-			for k, in := range cfg.Config.Global {
-				state.Global[k] = in.Default
-			}
-			// One per-chain vars + overrides map.
+			state.GlobalDecl = cfg.Config.Global
 			for ci := range cfg.Chains {
 				state.Vars[ci] = a.eng.VarsOf(ci)
 				state.ChainParams[ci] = a.eng.ChainParamOverrides(ci)
 			}
 		}
 	}
+	if a.envs != nil {
+		state.Envs = toEnvViews(a.envs.List())
+		state.EnvID = a.envs.ActiveID()
+		if act := a.envs.Active(); act != nil {
+			state.EnvName = act.Name
+			state.Global = cloneAnyMap(act.Global)
+		}
+	}
 	return state
+}
+
+// --- Environment methods --------------------------------------------------
+
+// Environments returns the list of environments (default first).
+func (a *AppService) Environments() []EnvView {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return []EnvView{}
+	}
+	return toEnvViews(a.envs.List())
+}
+
+// ActiveEnvID returns the active env's stable id.
+func (a *AppService) ActiveEnvID() string {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return ""
+	}
+	return a.envs.ActiveID()
+}
+
+// SetActiveEnv switches env; rebuilds the engine so ${global.X}
+// resolves from the newly active env's values. Chain vars reset —
+// tokens/state from env A shouldn't leak into env B.
+func (a *AppService) SetActiveEnv(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return errors.New("no document loaded")
+	}
+	if err := a.envs.SetActive(id); err != nil {
+		return err
+	}
+	a.rebuildEngineLocked()
+	emitEnvChanged(toEnvView(a.envs.Active()))
+	return nil
+}
+
+// CreateEnv adds a new environment seeded from current yaml global
+// defaults.
+func (a *AppService) CreateEnv(name string) (*EnvView, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return nil, errors.New("no document loaded")
+	}
+	e, err := a.envs.Create(name)
+	if err != nil {
+		return nil, err
+	}
+	view := toEnvView(e)
+	emitEnvChanged(toEnvView(a.envs.Active()))
+	return &view, nil
+}
+
+// RenameEnv renames an env; ID + cache filename stay stable.
+func (a *AppService) RenameEnv(id, name string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return errors.New("no document loaded")
+	}
+	if err := a.envs.Rename(id, name); err != nil {
+		return err
+	}
+	emitEnvChanged(toEnvView(a.envs.Active()))
+	return nil
+}
+
+// DeleteEnv drops an env; if it was the last, a fresh default is
+// recreated. Engine rebuilds if the active env changed.
+func (a *AppService) DeleteEnv(id string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return errors.New("no document loaded")
+	}
+	prevActive := a.envs.ActiveID()
+	if err := a.envs.Delete(id); err != nil {
+		return err
+	}
+	if a.envs.ActiveID() != prevActive {
+		a.rebuildEngineLocked()
+	}
+	emitEnvChanged(toEnvView(a.envs.Active()))
+	return nil
+}
+
+// SetEnvGlobal writes one global value for env id and, when the
+// active env changes, rebuilds the engine so the next Run picks it up.
+func (a *AppService) SetEnvGlobal(id, key string, value any) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.envs == nil {
+		return errors.New("no document loaded")
+	}
+	if err := a.envs.SetValue(id, key, value); err != nil {
+		return err
+	}
+	if a.envs.ActiveID() == id {
+		a.rebuildEngineLocked()
+	}
+	emitEnvChanged(toEnvView(a.envs.Active()))
+	return nil
 }
 
 // SetChainParam records a form-supplied override for a chain-scope

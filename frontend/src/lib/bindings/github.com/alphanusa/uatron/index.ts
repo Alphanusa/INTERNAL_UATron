@@ -21,4 +21,5 @@ export type {
 	Verdict,
 	SessionState,
 	LogEvent,
+	EnvView,
 } from "./appservice.js";

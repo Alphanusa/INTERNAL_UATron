@@ -10,11 +10,14 @@
 		type TestReport,
 		type Verdict,
 		type LogEvent,
+		type EnvView,
 	} from '$lib/bindings/github.com/alphanusa/uatron';
 	import Preview from '$lib/preview/Preview.svelte';
 	import RunPanel from '$lib/run/RunPanel.svelte';
 	import VarsInspector from '$lib/run/VarsInspector.svelte';
 	import LogPanel from '$lib/run/LogPanel.svelte';
+	import EnvSelector from '$lib/env/EnvSelector.svelte';
+	import EnvManager from '$lib/env/EnvManager.svelte';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
 	let backend = $state<string>('...');
@@ -41,8 +44,12 @@
 	let drawerOpen = $state<boolean>(true);
 	let activeTab = $state<'log' | 'lint' | 'source' | 'error'>('lint');
 
+	// Env manager modal.
+	let showEnvManager = $state<boolean>(false);
+
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
+	let unsubEnv: (() => void) | null = null;
 
 	const LOG_CAP = 500;
 
@@ -69,6 +76,9 @@
 			logs = [...logs, ...arr];
 			if (logs.length > LOG_CAP) logs = logs.slice(logs.length - LOG_CAP);
 		}) as unknown as () => void;
+		unsubEnv = Events.On('env:changed', () => {
+			void refreshSession();
+		}) as unknown as () => void;
 	});
 
 	onDestroy(() => {
@@ -79,6 +89,11 @@
 		}
 		try {
 			unsubLog?.();
+		} catch {
+			/* noop */
+		}
+		try {
+			unsubEnv?.();
 		} catch {
 			/* noop */
 		}
@@ -237,13 +252,7 @@
 		}
 		// Optimistic update to session.verdicts so the UI reflects the
 		// change without a round-trip.
-		const cur: SessionState = session ?? {
-			chain_params: {},
-			verdicts: {},
-			vars: {},
-			global: {},
-			env_name: 'default',
-		};
+		const cur: SessionState = session ?? emptySession();
 		const cv: Record<number, Verdict> = { ...(cur.verdicts?.[ci] ?? {}) };
 		if (value === '' && note === '') {
 			delete cv[ti];
@@ -260,19 +269,57 @@
 			console.error('[UATron] SetChainParam', e);
 			return;
 		}
-		const cur: SessionState = session ?? {
-			chain_params: {},
-			verdicts: {},
-			vars: {},
-			global: {},
-			env_name: 'default',
-		};
+		const cur: SessionState = session ?? emptySession();
 		const cp: Record<string, unknown> = { ...(cur.chain_params?.[ci] ?? {}), [name]: value };
 		session = { ...cur, chain_params: { ...(cur.chain_params ?? {}), [ci]: cp } };
 	}
 
 	function clearLog() {
 		logs = [];
+	}
+
+	function emptySession(): SessionState {
+		return {
+			chain_params: {},
+			verdicts: {},
+			vars: {},
+			global: {},
+			env_name: 'default',
+			env_id: '',
+			envs: [],
+			global_decl: {},
+		};
+	}
+
+	// --- Env actions ---------------------------------------------------
+
+	async function activateEnv(id: string) {
+		try {
+			await AppService.SetActiveEnv(id);
+			reports = {};
+		} catch (e) {
+			console.error('[UATron] SetActiveEnv', e);
+		}
+		// env:changed event will trigger refreshSession.
+	}
+
+	async function createEnv(name: string) {
+		await AppService.CreateEnv(name);
+	}
+
+	async function renameEnv(id: string, name: string) {
+		await AppService.RenameEnv(id, name);
+	}
+
+	async function deleteEnv(id: string) {
+		await AppService.DeleteEnv(id);
+		reports = {};
+	}
+
+	function setEnvGlobal(id: string, key: string, value: unknown) {
+		void AppService.SetEnvGlobal(id, key, value).catch((e) => {
+			console.error('[UATron] SetEnvGlobal', e);
+		});
 	}
 </script>
 
@@ -310,19 +357,41 @@
 		>
 			MVP · verdict in-memory
 		</span>
-		<div
-			class="ml-auto flex items-center gap-2 text-[11.5px] font-mono {backendOk
-				? 'text-[var(--color-pass)]'
-				: 'text-[var(--color-fail)]'}"
-		>
-			<span
-				class="h-1.5 w-1.5 rounded-full {backendOk
-					? 'bg-[var(--color-pass)]'
-					: 'bg-[var(--color-fail)]'}"
-			></span>
-			backend: {backend}
+		<div class="ml-auto flex items-center gap-2">
+			<EnvSelector
+				envs={session?.envs ?? []}
+				activeId={session?.env_id ?? ''}
+				onActivate={activateEnv}
+				onManage={() => (showEnvManager = true)}
+			/>
+			<div
+				class="flex items-center gap-2 text-[11.5px] font-mono {backendOk
+					? 'text-[var(--color-pass)]'
+					: 'text-[var(--color-fail)]'}"
+			>
+				<span
+					class="h-1.5 w-1.5 rounded-full {backendOk
+						? 'bg-[var(--color-pass)]'
+						: 'bg-[var(--color-fail)]'}"
+				></span>
+				backend: {backend}
+			</div>
 		</div>
 	</header>
+
+	{#if showEnvManager}
+		<EnvManager
+			envs={session?.envs ?? []}
+			activeId={session?.env_id ?? ''}
+			decl={session?.global_decl ?? {}}
+			onClose={() => (showEnvManager = false)}
+			onActivate={activateEnv}
+			onCreate={createEnv}
+			onRename={renameEnv}
+			onDelete={deleteEnv}
+			onSetGlobal={setEnvGlobal}
+		/>
+	{/if}
 
 	<!-- Load bar -->
 	<div

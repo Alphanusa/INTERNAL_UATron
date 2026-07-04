@@ -157,12 +157,21 @@ export interface Verdict {
 	at: string; // RFC3339 timestamp
 }
 
+export interface EnvView {
+	id: string;
+	name: string;
+	global: Record<string, unknown>;
+}
+
 export interface SessionState {
 	chain_params: Record<number, Record<string, unknown>>;
 	verdicts: Record<number, Record<number, Verdict>>;
 	vars: Record<number, Record<string, unknown>>;
 	global: Record<string, unknown>;
 	env_name: string;
+	env_id: string;
+	envs: EnvView[];
+	global_decl: Record<string, Input>;
 }
 
 export interface LogEvent {
@@ -226,4 +235,32 @@ export function ResetChain(ci: number): $CancellablePromise<void> {
 
 export function ResetAll(): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.ResetAll");
+}
+
+export function Environments(): $CancellablePromise<EnvView[]> {
+	return $Call.ByName("main.AppService.Environments");
+}
+
+export function ActiveEnvID(): $CancellablePromise<string> {
+	return $Call.ByName("main.AppService.ActiveEnvID");
+}
+
+export function SetActiveEnv(id: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SetActiveEnv", id);
+}
+
+export function CreateEnv(name: string): $CancellablePromise<EnvView> {
+	return $Call.ByName("main.AppService.CreateEnv", name);
+}
+
+export function RenameEnv(id: string, name: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.RenameEnv", id, name);
+}
+
+export function DeleteEnv(id: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.DeleteEnv", id);
+}
+
+export function SetEnvGlobal(id: string, key: string, value: unknown): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SetEnvGlobal", id, key, value);
 }

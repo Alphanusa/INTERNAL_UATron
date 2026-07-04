@@ -17,6 +17,9 @@ func init() {
 	// Streamed by the engine's Logger during Run — pre/request/response/
 	// stdout/stderr/console/post/error entries feed the Log panel.
 	application.RegisterEvent[LogEvent](EventRunLog)
+	// Emitted whenever the active environment or its stored values
+	// change (create/rename/delete/activate/set-value).
+	application.RegisterEvent[EnvView](EventEnvChanged)
 }
 
 func main() {
