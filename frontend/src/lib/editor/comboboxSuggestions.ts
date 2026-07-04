@@ -74,14 +74,3 @@ export const COMMON_ENV_KEYS = [
 	'HTTPS_PROXY',
 	'NO_PROXY',
 ];
-
-export const COMMON_EXEC = [
-	'/bin/sh',
-	'/bin/bash',
-	'/bin/echo',
-	'/bin/ping',
-	'/usr/bin/curl',
-	'/usr/bin/env',
-	'/usr/bin/node',
-	'/usr/bin/git',
-];

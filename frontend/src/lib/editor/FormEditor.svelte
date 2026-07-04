@@ -4,7 +4,6 @@
 		HTTP_HEADER_NAMES,
 		headerValuesFor,
 		COMMON_ENV_KEYS,
-		COMMON_EXEC,
 	} from './comboboxSuggestions';
 
 	// Form editor untuk satu Test — mode-aware (http vs command), plus
@@ -218,10 +217,10 @@
 		await onDeleteChain(selectedCI);
 	}
 	async function handleAddTest() {
-		const id = window.prompt('Test ID (mis. TC-A03):');
-		if (!id) return;
-		const name = window.prompt('Nama test:', 'New test') ?? '';
-		await onAddTest(selectedCI, id.trim(), name.trim());
+		// Nama saja — id di-generate backend (TC-{chain}-{seq}).
+		const name = window.prompt('Nama test:', 'New test');
+		if (name === null) return;
+		await onAddTest(selectedCI, '', name.trim());
 	}
 	async function handleDeleteTest() {
 		if (!selectedTest) return;
@@ -508,15 +507,6 @@
 		<section class="space-y-2">
 			<p class="pv-label">Metadata</p>
 			<div class="grid grid-cols-[120px_1fr] gap-2 items-start">
-				<label for="fm-id" class="text-[11.5px] font-mono text-[var(--color-dim)] pt-1">ID</label>
-				<input
-					id="fm-id"
-					type="text"
-					class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-					value={String(currentValue('id', ''))}
-					oninput={(e) => schedule('id', (e.currentTarget as HTMLInputElement).value)}
-				/>
-
 				<label for="fm-name" class="text-[11.5px] font-mono text-[var(--color-dim)] pt-1">Nama</label>
 				<input
 					id="fm-name"
@@ -725,7 +715,6 @@
 					<input
 						id="fm-exec"
 						type="text"
-						list="fm-exec-list"
 						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('command.exec', ''))}
 						oninput={(e) => schedule('command.exec', (e.currentTarget as HTMLInputElement).value)}
@@ -793,11 +782,6 @@
 					</div>
 					<datalist id="fm-env-names">
 						{#each COMMON_ENV_KEYS as s (s)}
-							<option value={s}></option>
-						{/each}
-					</datalist>
-					<datalist id="fm-exec-list">
-						{#each COMMON_EXEC as s (s)}
 							<option value={s}></option>
 						{/each}
 					</datalist>

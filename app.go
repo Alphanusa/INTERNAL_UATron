@@ -904,16 +904,26 @@ func (a *AppService) PatchTestMode(chainIdx, testIdx int, newMode string) *LoadR
 		switch newMode {
 		case "http":
 			if test.HTTP == nil {
-				_ = a.doc.SetPath(basePath+".http", map[string]any{
+				// SetOrInsertMapKey — not SetPath — because the http:
+				// key doesn't exist yet when switching from command.
+				// SetPath would silently fail (goccy requires the leaf
+				// key to already be present) and subsequent
+				// PatchTestField calls on http.method would then error
+				// out because http: still doesn't exist.
+				if err := a.doc.SetOrInsertMapKey(basePath, "http", map[string]any{
 					"method": "GET",
 					"url":    "",
-				})
+				}); err != nil {
+					return errResult(err)
+				}
 			}
 		case "command":
 			if test.Command == nil {
-				_ = a.doc.SetPath(basePath+".command", map[string]any{
+				if err := a.doc.SetOrInsertMapKey(basePath, "command", map[string]any{
 					"exec": "",
-				})
+				}); err != nil {
+					return errResult(err)
+				}
 			}
 		}
 	}
@@ -1056,9 +1066,6 @@ func (a *AppService) DeleteChain(chainIdx int) *LoadResult {
 func (a *AppService) AddTest(chainIdx int, id, name string) *LoadResult {
 	id = strings.TrimSpace(id)
 	name = strings.TrimSpace(name)
-	if id == "" {
-		return errResult(errors.New("test id kosong"))
-	}
 	a.mu.Lock()
 	defer a.mu.Unlock()
 	if a.doc == nil {
@@ -1067,6 +1074,11 @@ func (a *AppService) AddTest(chainIdx int, id, name string) *LoadResult {
 	cfg := a.doc.Model()
 	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
 		return errResult(fmt.Errorf("chain %d out of range", chainIdx))
+	}
+	// Auto-generate a chain-scoped id when the frontend didn't supply
+	// one — user-facing "New test" prompt only asks for a name now.
+	if id == "" {
+		id = fmt.Sprintf("TC-%d-%02d", chainIdx+1, len(cfg.Chains[chainIdx].Tests)+1)
 	}
 	skeleton := map[string]any{
 		"id":   id,

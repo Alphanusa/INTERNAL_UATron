@@ -127,3 +127,47 @@ func (d *Doc) resolveSequence(path string) (*ast.SequenceNode, error) {
 	}
 	return seq, nil
 }
+
+// SetOrInsertMapKey upserts a (key, value) pair on the mapping node
+// at mapPath. Missing key → appended; existing key → its value node
+// replaced. Uses goccy's MappingNode.Merge so comments attached to
+// existing MappingValueNode key hosts survive the replace, while a
+// newly-inserted key just doesn't have any (nothing to migrate).
+//
+// This is what SetPath can't do: SetPath needs the whole path
+// (including the leaf key) to resolve — for missing keys it errors.
+func (d *Doc) SetOrInsertMapKey(mapPath, key string, value any) error {
+	if d.file == nil {
+		return fmt.Errorf("yamlstore: empty document")
+	}
+	p, err := yaml.PathString(mapPath)
+	if err != nil {
+		return fmt.Errorf("yamlstore: bad path %q: %w", mapPath, err)
+	}
+	node, err := p.FilterFile(d.file)
+	if err != nil {
+		return fmt.Errorf("yamlstore: resolve %q: %w", mapPath, err)
+	}
+	target, ok := node.(*ast.MappingNode)
+	if !ok {
+		return fmt.Errorf("yamlstore: path %q not a mapping (got %T)", mapPath, node)
+	}
+	fragBytes, err := yaml.Marshal(map[string]any{key: value})
+	if err != nil {
+		return fmt.Errorf("yamlstore: marshal fragment: %w", err)
+	}
+	frag, err := parser.ParseBytes(fragBytes, 0)
+	if err != nil {
+		return fmt.Errorf("yamlstore: parse fragment: %w", err)
+	}
+	if len(frag.Docs) == 0 {
+		return fmt.Errorf("yamlstore: empty fragment")
+	}
+	src, ok := frag.Docs[0].Body.(*ast.MappingNode)
+	if !ok {
+		return fmt.Errorf("yamlstore: fragment root not a mapping (got %T)", frag.Docs[0].Body)
+	}
+	target.Merge(src)
+	d.dirty = true
+	return nil
+}

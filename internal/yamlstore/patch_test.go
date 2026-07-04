@@ -248,6 +248,93 @@ chains:
 	}
 }
 
+func TestSetOrInsertMapKey_Insert(t *testing.T) {
+	// Test currently mode: http, no `command:` key. Seed a command
+	// block via upsert — this is the flow PatchTestMode uses.
+	src := `version: "1"
+name: "x"
+chains:
+  - name: c1
+    tests:
+      # keep this comment above test A
+      - id: A
+        mode: http
+        http:
+          method: GET
+          url: ""
+`
+	doc, err := Parse([]byte(src), "fixture.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	err = doc.SetOrInsertMapKey("$.chains[0].tests[0]", "command",
+		map[string]any{"exec": ""})
+	if err != nil {
+		t.Fatalf("SetOrInsertMapKey (insert): %v", err)
+	}
+	out := string(doc.Source())
+	if !strings.Contains(out, "command:") {
+		t.Errorf("command key not inserted:\n%s", out)
+	}
+	if !strings.Contains(out, "exec:") {
+		t.Errorf("exec sub-key not present:\n%s", out)
+	}
+	// Neighbor test comment must survive.
+	if !strings.Contains(out, "# keep this comment above test A") {
+		t.Errorf("neighbor comment dropped:\n%s", out)
+	}
+	if err := doc.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if doc.Model().Chains[0].Tests[0].Command == nil {
+		t.Fatal("model.Command still nil after upsert")
+	}
+	// Now the follow-up SetPath("...command.exec", "/bin/echo") that
+	// PatchTestField would run should succeed.
+	if err := doc.SetPath("$.chains[0].tests[0].command.exec", "/bin/echo"); err != nil {
+		t.Fatalf("SetPath command.exec after upsert: %v", err)
+	}
+	if err := doc.Refresh(); err != nil {
+		t.Fatalf("Refresh: %v", err)
+	}
+	if doc.Model().Chains[0].Tests[0].Command.Exec != "/bin/echo" {
+		t.Errorf("exec = %q, want /bin/echo", doc.Model().Chains[0].Tests[0].Command.Exec)
+	}
+}
+
+func TestSetOrInsertMapKey_Update(t *testing.T) {
+	// Same key present already → value replaced, comment attached
+	// to the MappingValueNode key host must survive.
+	src := `version: "1"
+name: "x"
+chains:
+  - name: c1
+    tests:
+      - id: A
+        mode: http
+        # legacy comment above http block
+        http:
+          method: GET
+          url: "old"
+`
+	doc, err := Parse([]byte(src), "fixture.yml")
+	if err != nil {
+		t.Fatalf("Parse: %v", err)
+	}
+	err = doc.SetOrInsertMapKey("$.chains[0].tests[0]", "http",
+		map[string]any{"method": "POST", "url": "new"})
+	if err != nil {
+		t.Fatalf("SetOrInsertMapKey (update): %v", err)
+	}
+	out := string(doc.Source())
+	if !strings.Contains(out, "method: POST") {
+		t.Errorf("method not updated:\n%s", out)
+	}
+	if !strings.Contains(out, "# legacy comment above http block") {
+		t.Errorf("comment on existing key host dropped:\n%s", out)
+	}
+}
+
 func TestRemoveSequenceItem_ToEmpty(t *testing.T) {
 	src := `version: "1"
 name: "x"
