@@ -1,5 +1,5 @@
 # =============================================================
-# UATron — contoh uat.yml
+# UATron — contoh uat.yml untuk Surveilance API
 # Definisi UAT: dokumentasi + bagian mesin.
 #   - TIDAK memuat environment (itu di sisi aplikasi)
 #   - TIDAK memuat assertion (hasil dinilai manusia: Pass/Failed/Skip)
@@ -8,152 +8,173 @@
 # =============================================================
 
 version: "1"
-name: "Payment Service UAT"
+name: "Surveilance API UAT"
 
 config:
   http:
-    timeout: 30s                # pengaturan level-app (batas waktu request)
+    timeout: 30s                # batas waktu setiap request HTTP
 
-  # global = deklarasi input se-yaml. NILAI dipasok environment aktif (sisi app);
-  # `default` di sini jadi prefill saat sebuah environment baru dibuat.
+  # global = deklarasi input se-yaml. NILAI dipasok environment aktif
+  # (sisi app); `default` di sini jadi prefill saat env baru dibuat.
+  # `sensitive: true` bikin nilainya di-mask di UI dan hidup di cache
+  # env yang gitignored, bukan di file yml.
   global:
     base_url:
       type: text
-      default: "https://api-staging.example.com"
-      description: "Base URL API target"
-    admin_user:
+      default: "https://surveilance.example"
+      description: "Base URL API Surveilance"
+    admin_email:
       type: text
-      default: "admin"
-      description: "Username admin untuk login"
+      default: "admin@example.com"
+      description: "Email admin untuk login"
     admin_password:
       type: password
+      sensitive: true
       default: ""
-      sensitive: true           # diisi di UI per environment, tak ditulis di yaml
-      description: "Password admin"
+      description: "Password admin — diisi di UI, tidak masuk yml"
 
 chains:
   # -----------------------------------------------------------
-  # Chain 1 — Auth & profil. vars mengalir antar-test DI DALAM chain.
+  # Chain 1 — Autentikasi & profil
+  # Alur token: Login menaruh access_token + refresh_token ke vars;
+  # Me memakai access_token; Refresh menukar refresh_token → access_token
+  # baru; Me lagi memverifikasi token hasil refresh valid.
   # -----------------------------------------------------------
-  - name: "Auth & profil"
-
-    vars:                        # deklarasi OPSIONAL — dokumentasi & masking
-      token:
-        description: "JWT hasil login, diisi post_script TC-001"
-        sensitive: true
-
+  - name: "Autentikasi & profil"
     tests:
-      - id: TC-001
-        name: "Login sebagai admin"
-        module: "Authentication"
-        description: "Admin bisa login dan menerima JWT."
+      - id: TC-A01
+        name: "Login admin"
+        module: "auth"
+        description: |
+          Login lewat POST /v1/auth/login memakai email+password
+          admin dari environment. Simpan accessToken & refreshToken
+          ke vars supaya test berikutnya di chain ini bisa memakainya.
         preconditions:
-          - "User admin sudah terdaftar"
-          - "Service auth berjalan"
+          - "Backend Surveilance sedang jalan di ${global.base_url}"
+          - "Akun ${global.admin_email} sudah ada + password benar"
         steps:
-          - "Kirim POST /auth/login dengan kredensial admin"
-          - "Sistem mengembalikan token"
-        expected: "Response 200 dan body memuat field token."   # acuan tester menilai
+          - "Set body dengan Email + Password dari environment"
+          - "Kirim POST"
+          - "Baca accessToken & refreshToken dari response.json"
+        expected: |
+          Response 200; response.json memuat accessToken & refreshToken;
+          vars.access_token dan vars.refresh_token terisi.
         mode: http
         http:
           method: POST
-          url: "${global.base_url}/auth/login"
+          url: "${global.base_url}/v1/auth/login"
           headers:
             Content-Type: "application/json"
           body:
-            username: "${global.admin_user}"
-            password: "${global.admin_password}"
+            Email: "${global.admin_email}"
+            Password: "${global.admin_password}"
         post_script: |
-          vars.token = response.json.token;
-          vars.user_id = response.json.user.id;
+          if (response.status === 200 && response.json) {
+            vars.access_token  = response.json.accessToken;
+            vars.refresh_token = response.json.refreshToken;
+            console.log("access_token length=" + (vars.access_token || "").length);
+          } else {
+            console.log("login gagal status=" + response.status);
+          }
 
-      - id: TC-002
-        name: "Ambil profil sendiri"
-        module: "Authentication"
-        description: "Endpoint /me mengembalikan profil admin yang login."
+      - id: TC-A02
+        name: "Ambil profil aktif (Me)"
+        module: "auth"
+        description: |
+          GET /v1/auth/me memakai Bearer token hasil login. Verifikasi
+          server mengenali sesi dan mengembalikan profil admin.
+        preconditions:
+          - "TC-A01 sukses (vars.access_token terisi)"
         steps:
-          - "Kirim GET /me dengan bearer token dari TC-001"
-        expected: "Response 200 dan role bernilai admin."
+          - "Set Authorization: Bearer ${vars.access_token}"
+          - "Kirim GET"
+        expected: |
+          Response 200; response.json memuat field email sama dengan
+          ${global.admin_email}.
         mode: http
         http:
           method: GET
-          url: "${global.base_url}/me"
+          url: "${global.base_url}/v1/auth/me"
           headers:
-            Authorization: "Bearer ${vars.token}"
+            Authorization: "Bearer ${vars.access_token}"
 
-  # -----------------------------------------------------------
-  # Chain 2 — Setup data & verifikasi (command DAN http dalam satu chain).
-  # Terisolasi: punya vars sendiri, tidak melihat token chain 1.
-  # -----------------------------------------------------------
-  - name: "Setup data & verifikasi"
-
-    params:                      # input per-chain, diisi user sebelum run chain
-      order_id:
-        type: text
-        description: "ID order yang mau dites"
-        required: true
-
-    tests:
-      - id: TC-010
-        name: "Jalankan migrasi DB"
-        module: "Infra"
-        description: "Skema database dimigrasi ke versi terbaru."
+      - id: TC-A03
+        name: "Refresh access token"
+        module: "auth"
+        description: |
+          POST /v1/auth/refresh dengan refreshToken hasil login. Simpan
+          accessToken baru ke vars supaya TC-A04 bisa memverifikasi.
         preconditions:
-          - "Binary ./migrate tersedia"
+          - "TC-A01 sukses (vars.refresh_token terisi)"
         steps:
-          - "Jalankan ./migrate untuk environment aktif"
-        expected: "Exit 0 dan output memuat 'migrated'."
-        mode: command
-        command:
-          exec: "./migrate"
-          args:
-            - "--env"
-            - "${env.name}"              # nama environment aktif (built-in)
-          cwd: "./scripts"
-          env:
-            DATABASE_URL: "${os.DATABASE_URL}"   # dari environment OS (rahasia)
-
-      - id: TC-011
-        name: "Seed produk contoh"
-        module: "Infra"
-        description: "Menambahkan produk untuk diuji pembayaran."
-        steps:
-          - "Jalankan ./seed product"
-        expected: "Exit 0; product_id tercetak di stdout."
-        mode: command
-        command:
-          exec: "./seed"
-          args:
-            - "product"
-        post_script: |
-          vars.product_id = result.stdout.trim();
-
-      - id: TC-012
-        name: "Buat pembayaran"
-        module: "Payment"
-        description: "Membuat pembayaran untuk produk hasil seed."
-        steps:
-          - "pre_script menyiapkan idempotency key"
-          - "Kirim POST /payments dengan product_id dan nominal"
-        expected: "Response 201 dan status pembayaran bernilai pending."
+          - "Kirim POST dengan body {RefreshToken: ${vars.refresh_token}}"
+          - "Baca accessToken baru"
+        expected: |
+          Response 200; response.json.accessToken berbeda dari
+          access_token sebelumnya; vars.access_token ter-refresh.
         mode: http
-        params:                  # input per-test: punya default, bisa ditimpa dari UI
-          amount:
-            type: number
-            default: 50000
-            description: "Nominal pembayaran (IDR)"
-        pre_script: |
-          // logika di script (bukan di templating): idempotency key
-          vars.idem_key = "pay-" + Date.now();
         http:
           method: POST
-          url: "${global.base_url}/payments"
+          url: "${global.base_url}/v1/auth/refresh"
           headers:
             Content-Type: "application/json"
-            Idempotency-Key: "${vars.idem_key}"
           body:
-            product_id: "${vars.product_id}"
-            order_id: "${params.order_id}"
-            amount: "${params.amount}"
+            RefreshToken: "${vars.refresh_token}"
         post_script: |
-          vars.payment_id = response.json.id;
+          if (response.status === 200 && response.json && response.json.accessToken) {
+            vars.access_token = response.json.accessToken;
+            console.log("refreshed access_token length=" + vars.access_token.length);
+          } else {
+            console.log("refresh gagal status=" + response.status);
+          }
+
+      - id: TC-A04
+        name: "Me pakai token hasil refresh"
+        module: "auth"
+        description: |
+          Ulangi GET /v1/auth/me dengan access_token hasil refresh.
+          Buktikan token baru masih diterima server.
+        preconditions:
+          - "TC-A03 sukses (vars.access_token = token hasil refresh)"
+        steps:
+          - "Set Authorization: Bearer ${vars.access_token}"
+          - "Kirim GET"
+        expected: |
+          Response 200; profil kembali dengan email
+          ${global.admin_email}.
+        mode: http
+        http:
+          method: GET
+          url: "${global.base_url}/v1/auth/me"
+          headers:
+            Authorization: "Bearer ${vars.access_token}"
+
+  # -----------------------------------------------------------
+  # Chain 2 — Cek konektivitas
+  # Ping DNS Google — verifikasi executor command berjalan dan lingkungan
+  # tester punya akses jaringan.
+  # -----------------------------------------------------------
+  - name: "Cek konektivitas"
+    tests:
+      - id: TC-P01
+        name: "Ping DNS Google (2 paket)"
+        module: "network"
+        description: |
+          Ping 8.8.8.8 dua kali via /bin/ping. Bukan sekadar smoke
+          test — kalau ping gagal, chain HTTP di atas juga tidak akan
+          bisa jalan.
+        preconditions:
+          - "Host tester terkoneksi internet"
+        steps:
+          - "Jalankan `/bin/ping -c 2 8.8.8.8`"
+          - "Baca stdout & exit_code"
+        expected: |
+          exit_code == 0; stdout memuat dua baris berpola
+          "bytes from 8.8.8.8".
+        mode: command
+        command:
+          exec: /bin/ping
+          args:
+            - "-c"
+            - "2"
+            - "8.8.8.8"

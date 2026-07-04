@@ -54,16 +54,18 @@ func TestParse_uatYML(t *testing.T) {
 		t.Fatalf("Open: %v", err)
 	}
 	m := doc.Model()
-	if got, want := m.Name, "Payment Service UAT"; got != want {
+	if got, want := m.Name, "Surveilance API UAT"; got != want {
 		t.Errorf("Name = %q, want %q", got, want)
 	}
 	if got, want := len(m.Chains), 2; got != want {
 		t.Fatalf("len(Chains) = %d, want %d", got, want)
 	}
-	if got, want := len(m.Chains[0].Tests), 2; got != want {
+	// Chain 1 (Auth) has 4 tests: Login → Me → Refresh → Me.
+	if got, want := len(m.Chains[0].Tests), 4; got != want {
 		t.Errorf("chain[0].Tests = %d, want %d", got, want)
 	}
-	if got, want := len(m.Chains[1].Tests), 3; got != want {
+	// Chain 2 (Ping) has 1 test.
+	if got, want := len(m.Chains[1].Tests), 1; got != want {
 		t.Errorf("chain[1].Tests = %d, want %d", got, want)
 	}
 	// Sanity: sensitive password global is flagged.
@@ -74,14 +76,18 @@ func TestParse_uatYML(t *testing.T) {
 	if got, want := m.Config.HTTP.Timeout, 30*time.Second; got != want {
 		t.Errorf("timeout = %v, want %v", got, want)
 	}
-	// Sanity: chain[1].tests[2] has params.amount = number 50000.
-	amount := m.Chains[1].Tests[2].Params["amount"]
-	if amount.Type != "number" {
-		t.Errorf("amount.Type = %q, want %q", amount.Type, "number")
+	// TC-A01 post_script must capture the two token assignments.
+	if !strings.Contains(m.Chains[0].Tests[0].PostScript, "vars.access_token") ||
+		!strings.Contains(m.Chains[0].Tests[0].PostScript, "vars.refresh_token") {
+		t.Errorf("TC-A01 post_script missing token assignments; got %q", m.Chains[0].Tests[0].PostScript)
 	}
-	// Post_script literal preserved.
-	if !strings.Contains(m.Chains[0].Tests[0].PostScript, "vars.token = response.json.token") {
-		t.Errorf("TC-001 post_script not captured; got %q", m.Chains[0].Tests[0].PostScript)
+	// TC-P01 command args include the -c 2 8.8.8.8 sequence.
+	cmd := m.Chains[1].Tests[0].Command
+	if cmd == nil {
+		t.Fatal("TC-P01 command nil")
+	}
+	if strings.Join(cmd.Args, " ") != "-c 2 8.8.8.8" {
+		t.Errorf("TC-P01 args = %v", cmd.Args)
 	}
 }
 
@@ -93,8 +99,8 @@ func TestParse_KeepsComments(t *testing.T) {
 	src := string(doc.Source())
 	// Comments from the sample fixture must round-trip.
 	for _, needle := range []string{
-		"UATron — contoh uat.yml",
-		"pengaturan level-app",
+		"UATron — contoh uat.yml untuk Surveilance API",
+		"batas waktu setiap request HTTP",
 		"global = deklarasi input",
 	} {
 		if !strings.Contains(src, needle) {

@@ -35,18 +35,38 @@
 			...timers,
 			[name]: setTimeout(() => {
 				onChange(name, value);
-				// Let the parent's refresh flow the value back through
-				// `values` — clear our dirty entry so future edits
-				// display the up-to-date backend truth.
-				dirty = Object.fromEntries(
-					Object.entries(dirty).filter(([k]) => k !== name),
-				);
 				timers = Object.fromEntries(
 					Object.entries(timers).filter(([k]) => k !== name),
 				);
+				// NOTE: dirty[name] is intentionally NOT cleared here.
+				// The $effect below drops the entry only when `values`
+				// (from the parent) catches up. Clearing synchronously
+				// races with the backend round-trip and snaps the input
+				// back to the stale value mid-keystroke.
 			}, 300) as unknown as number,
 		};
 	}
+
+	// Reactive dirty clear: drop an entry the moment the parent's
+	// `values` prop reflects what we last sent. Guards against the
+	// revert-and-jump flicker while the SetEnvGlobal round-trip is in
+	// flight — combined with the parent's optimistic session update,
+	// `values` catches up on the same tick as the schedule callback
+	// fires, so dirty stays clean and the input never blinks.
+	$effect(() => {
+		const keys = Object.keys(dirty);
+		if (!keys.length) return;
+		let changed = false;
+		const next: Record<string, unknown> = {};
+		for (const k of keys) {
+			if (k in values && Object.is(values[k], dirty[k])) {
+				changed = true;
+				continue;
+			}
+			next[k] = dirty[k];
+		}
+		if (changed) dirty = next;
+	});
 
 	function inputType(t: string, revealedFlag: boolean): string {
 		if (t === 'password') return revealedFlag ? 'text' : 'password';

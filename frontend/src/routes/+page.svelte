@@ -419,6 +419,22 @@
 	}
 
 	function setEnvGlobal(id: string, key: string, value: unknown) {
+		// Optimistic update: patch session.envs (and session.global when
+		// the edit targets the active env) before firing the backend
+		// call. Without this, `env:changed` → refreshSession() re-hydrates
+		// EnvManager's `values` prop with the stale server value while
+		// the user is still typing, which snaps the input's displayed
+		// value back to the pre-edit state.
+		if (session) {
+			const nextEnvs = session.envs.map((e) =>
+				e.id === id ? { ...e, global: { ...e.global, [key]: value } } : e,
+			);
+			const nextGlobal =
+				id === session.env_id
+					? { ...session.global, [key]: value }
+					: session.global;
+			session = { ...session, envs: nextEnvs, global: nextGlobal };
+		}
 		void AppService.SetEnvGlobal(id, key, value).catch((e) => {
 			console.error('[UATron] SetEnvGlobal', e);
 		});
