@@ -214,6 +214,23 @@ export function SaveSource(source: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.SaveSource", source);
 }
 
+export function PatchTestField(
+	chainIdx: number,
+	testIdx: number,
+	subPath: string,
+	valueJSON: string,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.PatchTestField", chainIdx, testIdx, subPath, valueJSON);
+}
+
+export function PatchTestMode(
+	chainIdx: number,
+	testIdx: number,
+	newMode: string,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.PatchTestMode", chainIdx, testIdx, newMode);
+}
+
 export function WatchYAML(path: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.WatchYAML", path);
 }

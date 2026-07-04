@@ -802,6 +802,172 @@ func (a *AppService) SaveSource(source string) error {
 	return nil
 }
 
+// testFieldPathWhitelist restricts what the Form editor may
+// mutate. The subPath is appended to `$.chains[N].tests[M].`
+// before goccy resolves it, so anything outside a single test
+// (config.global, chain-level fields, other chains) can't be
+// touched via this method — those need dedicated methods later.
+var testFieldPathWhitelist = map[string]struct{}{
+	"name":          {},
+	"id":            {},
+	"module":        {},
+	"description":   {},
+	"expected":      {},
+	"preconditions": {},
+	"steps":         {},
+	"params":        {},
+	"mode":          {},
+	"http":          {},
+	"http.method":   {},
+	"http.url":      {},
+	"http.headers":  {},
+	"http.body":     {},
+	"command":       {},
+	"command.exec":  {},
+	"command.args":  {},
+	"command.cwd":   {},
+	"command.env":   {},
+	"command.stdin": {},
+	"pre_script":    {},
+	"post_script":   {},
+}
+
+// PatchTestField mutates one field on chains[chainIdx].tests[testIdx]
+// via goccy path-based AST replacement. Preserves comments attached
+// to the parent MappingValueNode (best-effort for children of a
+// replaced map / sequence, per plan §15). Persists to disk on
+// success — same read-only fallback path as SaveSource.
+//
+// valueJSON is a JSON-encoded value ("42", "\"foo\"", "{\"a\":1}",
+// etc.) — kept as string so any goccy-marshalable shape can pass
+// through unopinionated.
+func (a *AppService) PatchTestField(chainIdx, testIdx int, subPath, valueJSON string) *LoadResult {
+	if _, ok := testFieldPathWhitelist[subPath]; !ok {
+		return &LoadResult{
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Reason: fmt.Sprintf("subPath %q not allowed", subPath),
+			},
+		}
+	}
+	var value any
+	if err := json.Unmarshal([]byte(valueJSON), &value); err != nil {
+		return &LoadResult{
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Reason: "invalid JSON: " + err.Error(),
+			},
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	return a.patchAndPersistLocked(fmt.Sprintf("$.chains[%d].tests[%d].%s", chainIdx, testIdx, subPath), value)
+}
+
+// PatchTestMode switches the test's mode plus seeds the target
+// section (http/command) with a minimal skeleton if it doesn't yet
+// exist. This is what the Form's mode toggle calls — the frontend
+// gets back a LoadResult already carrying the new model + source
+// so both Preview and Code editor re-render consistently.
+func (a *AppService) PatchTestMode(chainIdx, testIdx int, newMode string) *LoadResult {
+	if newMode != "http" && newMode != "command" {
+		return &LoadResult{
+			Lint: []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{
+				Reason: fmt.Sprintf("mode %q not in {http,command}", newMode),
+			},
+		}
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return &LoadResult{
+			Lint:  []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{Reason: "no document loaded"},
+		}
+	}
+	basePath := fmt.Sprintf("$.chains[%d].tests[%d]", chainIdx, testIdx)
+	// 1. Replace mode scalar.
+	if err := a.doc.SetPath(basePath+".mode", newMode); err != nil {
+		return errResult(err)
+	}
+	// 2. Seed the target block with a minimal skeleton if the current
+	// model doesn't already carry one. We look at the just-refreshed
+	// model to decide.
+	if err := a.doc.Refresh(); err != nil {
+		return errResult(err)
+	}
+	tests := a.doc.Model().Chains[chainIdx].Tests
+	if testIdx < len(tests) {
+		test := tests[testIdx]
+		switch newMode {
+		case "http":
+			if test.HTTP == nil {
+				_ = a.doc.SetPath(basePath+".http", map[string]any{
+					"method": "GET",
+					"url":    "",
+				})
+			}
+		case "command":
+			if test.Command == nil {
+				_ = a.doc.SetPath(basePath+".command", map[string]any{
+					"exec": "",
+				})
+			}
+		}
+	}
+	return a.finishPatchLocked()
+}
+
+// patchAndPersistLocked runs SetPath + Refresh + Save + engine
+// rebuild + env reseed. Caller holds a.mu.
+func (a *AppService) patchAndPersistLocked(path string, value any) *LoadResult {
+	if a.doc == nil {
+		return &LoadResult{
+			Lint:  []yamlstore.LintIssue{},
+			Error: &yamlstore.ParseError{Reason: "no document loaded"},
+		}
+	}
+	if err := a.doc.SetPath(path, value); err != nil {
+		return errResult(err)
+	}
+	return a.finishPatchLocked()
+}
+
+// finishPatchLocked completes the shared tail: Refresh model, save
+// to disk (with ErrReadOnly bubbled), reseed env store, rebuild
+// engine, hydrate session — same pattern as SaveSource. Caller
+// holds a.mu.
+func (a *AppService) finishPatchLocked() *LoadResult {
+	if err := a.doc.Refresh(); err != nil {
+		return errResult(err)
+	}
+	if err := a.doc.Save(); err != nil {
+		return errResult(err)
+	}
+	if a.envs != nil {
+		a.envs.Reseed(a.doc.Model().Config.Global)
+	}
+	a.rebuildEngineLocked()
+	a.hydrateSessionFromEnvLocked()
+	return &LoadResult{
+		Path:   a.doc.Path(),
+		Model:  a.doc.Model(),
+		Source: string(a.doc.Source()),
+		Lint:   yamlstore.Lint(a.doc),
+	}
+}
+
+// errResult wraps a Go error into a LoadResult whose Error field the
+// frontend can display without treating the whole call as an
+// exception.
+func errResult(err error) *LoadResult {
+	return &LoadResult{
+		Lint:  []yamlstore.LintIssue{},
+		Error: &yamlstore.ParseError{Reason: err.Error()},
+	}
+}
+
 // isReadOnlyErr recognises the same signals as
 // yamlstore.isReadOnly — kept in app.go because that helper is
 // unexported. Frontend switches on the error string, so either wins.

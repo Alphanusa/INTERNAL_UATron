@@ -21,6 +21,7 @@
 	import EnvManager from '$lib/env/EnvManager.svelte';
 	import WelcomeOverlay from '$lib/welcome/WelcomeOverlay.svelte';
 	import YamlEditor from '$lib/editor/YamlEditor.svelte';
+	import FormEditor from '$lib/editor/FormEditor.svelte';
 	import type { ParseError } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
@@ -64,6 +65,9 @@
 	let saveStatus = $state<string>('');
 	let parseTimer: number | null = null;
 	let saveTimer: number | null = null;
+
+	// Sub-toggle Form/Code di pane kiri mode Build.
+	let subMode = $state<'form' | 'code'>('code');
 
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
@@ -434,6 +438,52 @@
 		}
 	}
 
+	// --- Form editor patch handler --------------------------------------
+
+	// FormEditor emits (ci, ti, subPath, value); we forward to backend
+	// PatchTestField which mutates the AST + persists. Response carries
+	// the fresh source + model — adopt both so Code editor buffer stays
+	// in sync (user isn't looking at it while in Form).
+	async function onFormPatch(ci: number, ti: number, subPath: string, value: unknown) {
+		try {
+			const r = await AppService.PatchTestField(ci, ti, subPath, JSON.stringify(value));
+			if (r.error) {
+				saveStatus = `error: ${r.error.reason}`;
+				setTimeout(() => (saveStatus = ''), 2500);
+				return;
+			}
+			result = r;
+			lastValidResult = r;
+			editorSource = r.source ?? '';
+			editorDirty = false;
+			editorError = null;
+			saveStatus = 'tersimpan';
+			setTimeout(() => (saveStatus = ''), 1500);
+		} catch (e) {
+			console.error('[UATron] PatchTestField', e);
+		}
+	}
+
+	async function onFormModeSwitch(ci: number, ti: number, newMode: string) {
+		try {
+			const r = await AppService.PatchTestMode(ci, ti, newMode);
+			if (r.error) {
+				saveStatus = `error: ${r.error.reason}`;
+				setTimeout(() => (saveStatus = ''), 2500);
+				return;
+			}
+			result = r;
+			lastValidResult = r;
+			editorSource = r.source ?? '';
+			editorDirty = false;
+			editorError = null;
+			saveStatus = 'mode switched';
+			setTimeout(() => (saveStatus = ''), 1500);
+		} catch (e) {
+			console.error('[UATron] PatchTestMode', e);
+		}
+	}
+
 	// --- Welcome / New / Open ------------------------------------------
 
 	async function openFromWelcome(p: string) {
@@ -713,8 +763,17 @@
 					<div
 						class="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] shrink-0"
 					>
-						<span class="pv-label">Code · YAML</span>
-						{#if editorDirty}
+						<div class="mode-toggle">
+							<button
+								class={subMode === 'form' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+								onclick={() => (subMode = 'form')}>Form</button
+							>
+							<button
+								class={subMode === 'code' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+								onclick={() => (subMode = 'code')}>Code</button
+							>
+						</div>
+						{#if editorDirty && subMode === 'code'}
 							<span
 								class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"
 								title="Belum tersimpan"
@@ -727,15 +786,29 @@
 							>
 						{/if}
 						<div class="ml-auto flex items-center gap-1">
-							<button class="btn-ghost" onclick={triggerSave} title="Simpan (⌘/Ctrl+S)"
-								>Save</button
-							>
+							{#if subMode === 'code'}
+								<button class="btn-ghost" onclick={triggerSave} title="Simpan (⌘/Ctrl+S)"
+									>Save</button
+								>
+							{/if}
 						</div>
 					</div>
 					<div class="flex-1 min-h-0">
-						<YamlEditor source={editorSource} onInput={onEditorInput} onSave={triggerSave} />
+						{#if subMode === 'form'}
+							<FormEditor
+								model={previewModel}
+								onPatch={onFormPatch}
+								onModeSwitch={onFormModeSwitch}
+							/>
+						{:else}
+							<YamlEditor
+								source={editorSource}
+								onInput={onEditorInput}
+								onSave={triggerSave}
+							/>
+						{/if}
 					</div>
-					{#if editorError}
+					{#if editorError && subMode === 'code'}
 						<div
 							class="border-t border-[var(--color-fail)] bg-[var(--color-fail-bg)] px-3 py-2 text-[11.5px] font-mono shrink-0"
 						>
