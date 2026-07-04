@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync"
+	"syscall"
 	"time"
 
 	"github.com/wailsapp/wails/v3/pkg/application"
@@ -724,6 +725,93 @@ func (a *AppService) DocDirty() bool {
 		return false
 	}
 	return a.doc.IsDirty()
+}
+
+// ParseBuffer parses arbitrary yaml bytes without touching disk, the
+// env store, or the engine. The Build editor calls this per keystroke
+// (debounced) so the Preview stays live while the file on disk still
+// reflects the last saved state.
+func (a *AppService) ParseBuffer(source string) *LoadResult {
+	a.mu.Lock()
+	currentPath := ""
+	if a.doc != nil {
+		currentPath = a.doc.Path()
+	}
+	a.mu.Unlock()
+
+	res := &LoadResult{Path: currentPath, Lint: []yamlstore.LintIssue{}}
+	doc, err := yamlstore.Parse([]byte(source), currentPath)
+	if err != nil {
+		if pe, ok := err.(*yamlstore.ParseError); ok {
+			res.Error = pe
+			return res
+		}
+		res.Error = &yamlstore.ParseError{Path: currentPath, Reason: err.Error()}
+		return res
+	}
+	res.Model = doc.Model()
+	res.Source = string(doc.Source())
+	res.Lint = yamlstore.Lint(doc)
+	return res
+}
+
+// SaveSource replaces the on-disk yaml with source verbatim, refreshes
+// the in-memory Doc, and rebuilds the engine + env store so subsequent
+// Run* calls see the new decls. Refuses to write if the buffer doesn't
+// parse — Build editor toasts the user in that case.
+//
+// Returns *yamlstore.ErrReadOnly when the target is read-only so the
+// frontend can prompt Save As.
+func (a *AppService) SaveSource(source string) error {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errors.New("no document loaded")
+	}
+	path := a.doc.Path()
+	if path == "" {
+		return errors.New("no path — use SaveYAMLAs first")
+	}
+	// Parse first so a malformed source never touches disk.
+	newDoc, err := yamlstore.Parse([]byte(source), path)
+	if err != nil {
+		return fmt.Errorf("parse: %w", err)
+	}
+	// Atomic write.
+	tmp := path + ".tmp"
+	if werr := os.WriteFile(tmp, []byte(source), 0o644); werr != nil {
+		if isReadOnlyErr(werr) {
+			return &yamlstore.ErrReadOnly{Path: path, Cause: werr}
+		}
+		return werr
+	}
+	if rerr := os.Rename(tmp, path); rerr != nil {
+		_ = os.Remove(tmp)
+		if isReadOnlyErr(rerr) {
+			return &yamlstore.ErrReadOnly{Path: path, Cause: rerr}
+		}
+		return rerr
+	}
+	// Adopt the new Doc + refresh downstream.
+	a.doc = newDoc
+	if a.envs != nil {
+		a.envs.Reseed(newDoc.Model().Config.Global)
+	}
+	a.rebuildEngineLocked()
+	a.hydrateSessionFromEnvLocked()
+	return nil
+}
+
+// isReadOnlyErr recognises the same signals as
+// yamlstore.isReadOnly — kept in app.go because that helper is
+// unexported. Frontend switches on the error string, so either wins.
+func isReadOnlyErr(err error) bool {
+	if err == nil {
+		return false
+	}
+	return errors.Is(err, syscall.EROFS) ||
+		errors.Is(err, syscall.EACCES) ||
+		errors.Is(err, os.ErrPermission)
 }
 
 // --- Recent files ---------------------------------------------------------

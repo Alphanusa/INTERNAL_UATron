@@ -206,6 +206,14 @@ export function NewProject(path: string): $CancellablePromise<LoadResult> {
 	return $Call.ByName("main.AppService.NewProject", path);
 }
 
+export function ParseBuffer(source: string): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.ParseBuffer", source);
+}
+
+export function SaveSource(source: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SaveSource", source);
+}
+
 export function WatchYAML(path: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.WatchYAML", path);
 }

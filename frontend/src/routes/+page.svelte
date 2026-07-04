@@ -20,6 +20,8 @@
 	import EnvSelector from '$lib/env/EnvSelector.svelte';
 	import EnvManager from '$lib/env/EnvManager.svelte';
 	import WelcomeOverlay from '$lib/welcome/WelcomeOverlay.svelte';
+	import YamlEditor from '$lib/editor/YamlEditor.svelte';
+	import type { ParseError } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
 	let backend = $state<string>('...');
@@ -53,6 +55,16 @@
 	let recent = $state<RecentFile[]>([]);
 	let showWelcome = $state<boolean>(true);
 
+	// Build editor state — separate from result.source so the user can
+	// have unsaved edits without those bleeding into Preview/Run before
+	// they parse valid.
+	let editorSource = $state<string>('');
+	let editorDirty = $state<boolean>(false);
+	let editorError = $state<ParseError | null>(null);
+	let saveStatus = $state<string>('');
+	let parseTimer: number | null = null;
+	let saveTimer: number | null = null;
+
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
 	let unsubEnv: (() => void) | null = null;
@@ -72,6 +84,12 @@
 			'uat:changed',
 			(ev: { data?: unknown }) => {
 				console.log('[UATron] uat:changed', ev?.data);
+				// Skip silent reload while Build editor holds unsaved edits
+				// — would otherwise stomp the buffer with disk contents.
+				if (mode === 'build' && editorDirty) {
+					console.warn('[UATron] uat:changed skipped — editor dirty');
+					return;
+				}
 				void load({ silent: true });
 			},
 		) as unknown as () => void;
@@ -318,6 +336,92 @@
 			cached_in: 'project',
 			path: '',
 		};
+	}
+
+	// --- Editor plumbing (Build mode) ----------------------------------
+
+	// Seed editor buffer from freshly loaded source. Runs on every
+	// successful LoadYAML / ParseBuffer success — but only replace when
+	// the buffer isn't dirty, so a mid-typing reload doesn't stomp on
+	// the user.
+	$effect(() => {
+		const src = result?.source;
+		if (src === undefined) return;
+		if (editorDirty) return;
+		if (src === editorSource) return;
+		editorSource = src;
+		editorError = result?.error ?? null;
+	});
+
+	async function onEditorInput(next: string) {
+		editorSource = next;
+		editorDirty = true;
+
+		if (parseTimer !== null) clearTimeout(parseTimer);
+		parseTimer = setTimeout(async () => {
+			parseTimer = null;
+			try {
+				const r = await AppService.ParseBuffer(next);
+				if (r.error) {
+					editorError = r.error;
+					// Keep lastValidResult / Preview showing the last valid
+					// model (Cek Step 11 #3).
+				} else {
+					editorError = null;
+					result = r;
+					lastValidResult = r;
+				}
+			} catch (e) {
+				console.error('[UATron] ParseBuffer', e);
+			}
+		}, 300) as unknown as number;
+
+		if (saveTimer !== null) clearTimeout(saveTimer);
+		saveTimer = setTimeout(() => {
+			saveTimer = null;
+			if (editorError === null) void doSave(false);
+		}, 1000) as unknown as number;
+	}
+
+	async function triggerSave() {
+		if (editorError) {
+			saveStatus = 'perbaiki error dulu';
+			setTimeout(() => (saveStatus = ''), 2000);
+			return;
+		}
+		await doSave(true);
+	}
+
+	async function doSave(manual: boolean) {
+		try {
+			await AppService.SaveSource(editorSource);
+			editorDirty = false;
+			saveStatus = manual ? 'tersimpan' : 'autosave';
+			setTimeout(() => (saveStatus = ''), 1500);
+			await refreshSession();
+		} catch (e) {
+			const msg = String(e);
+			if (/read-only|permission denied|EROFS|EACCES/i.test(msg)) {
+				const alt = window.prompt(
+					'File tak bisa ditulis (read-only). Save As ke path baru:',
+					path,
+				);
+				if (alt) {
+					try {
+						await AppService.SaveYAMLAs(alt);
+						await AppService.SaveSource(editorSource);
+						path = alt;
+						editorDirty = false;
+						saveStatus = 'Save As sukses';
+						setTimeout(() => (saveStatus = ''), 1500);
+					} catch (e2) {
+						alert(`Save As gagal: ${e2}`);
+					}
+				}
+			} else {
+				alert(`Save gagal: ${msg}`);
+			}
+		}
 	}
 
 	// --- Welcome / New / Open ------------------------------------------
@@ -594,18 +698,47 @@
 				<Preview model={previewModel} />
 			</div>
 		{:else if mode === 'build'}
-			<div class="h-full grid place-items-center p-8">
-				<div class="max-w-md space-y-3 text-center">
-					<p class="pv-eyebrow">Build editor</p>
-					<h2 class="pv-title">Editor visual hadir di Step 11</h2>
-					<p class="text-[12.5px] text-[var(--color-dim)]">
-						Untuk sekarang, edit <code class="font-mono">uat.yml</code> di editor
-						teks favoritmu — Preview + Run mode akan reload otomatis via
-						fsnotify.
-					</p>
-					{#if session?.dirty}
-						<button class="btn-run" onclick={saveYaml}>Save yml</button>
+			<div class="h-full grid grid-cols-2 min-h-0">
+				<div class="min-h-0 border-r border-[var(--color-border)] flex flex-col">
+					<div
+						class="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] shrink-0"
+					>
+						<span class="pv-label">Code · YAML</span>
+						{#if editorDirty}
+							<span
+								class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"
+								title="Belum tersimpan"
+							></span>
+						{/if}
+						{#if saveStatus}
+							<span
+								class="text-[10.5px] font-mono text-[var(--color-faint)]"
+								>{saveStatus}</span
+							>
+						{/if}
+						<div class="ml-auto flex items-center gap-1">
+							<button class="btn-ghost" onclick={triggerSave} title="Simpan (⌘/Ctrl+S)"
+								>Save</button
+							>
+						</div>
+					</div>
+					<div class="flex-1 min-h-0">
+						<YamlEditor source={editorSource} onInput={onEditorInput} onSave={triggerSave} />
+					</div>
+					{#if editorError}
+						<div
+							class="border-t border-[var(--color-fail)] bg-[var(--color-fail-bg)] px-3 py-2 text-[11.5px] font-mono shrink-0"
+						>
+							<span class="text-[var(--color-fail)]">Parse error</span>
+							<span class="ml-2"
+								>{editorError.path}:{editorError.line}:{editorError.col}</span
+							>
+							<span class="ml-2 text-[var(--color-dim)]">— {editorError.reason}</span>
+						</div>
 					{/if}
+				</div>
+				<div class="min-h-0 overflow-auto">
+					<Preview model={previewModel} />
 				</div>
 			</div>
 		{:else}
