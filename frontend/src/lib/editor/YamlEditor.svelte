@@ -6,7 +6,6 @@
 		keymap,
 		lineNumbers,
 		drawSelection,
-		highlightActiveLine,
 		highlightActiveLineGutter,
 	} from '@codemirror/view';
 	import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands';
@@ -49,7 +48,12 @@
 					highlightActiveLineGutter(),
 					history(),
 					drawSelection(),
-					highlightActiveLine(),
+					// highlightActiveLine() dimatikan — background baris aktif
+					// (--color-surface-alt) overlaps dengan
+					// .cm-selectionBackground dan bikin selection "hilang" di
+					// baris cursor. Gutter number highlight (dari
+					// highlightActiveLineGutter di atas) sudah cukup jadi
+					// visual anchor untuk cursor.
 					bracketMatching(),
 					indentOnInput(),
 					yaml(),

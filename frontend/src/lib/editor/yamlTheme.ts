@@ -22,7 +22,6 @@ export const uatronYamlTheme = EditorView.theme(
 			borderRight: '1px solid var(--color-border)',
 			color: 'var(--color-faint)',
 		},
-		'.cm-activeLine': { background: 'var(--color-surface-alt)' },
 		'.cm-activeLineGutter': { background: 'var(--color-surface-alt)' },
 		// Selection — deliberately NOT --color-accent-bg (that value
 		// also backs the .cm-var-token chip; identical bg would merge
