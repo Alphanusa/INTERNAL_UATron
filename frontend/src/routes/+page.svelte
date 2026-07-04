@@ -368,8 +368,18 @@
 					// model (Cek Step 11 #3).
 				} else {
 					editorError = null;
-					result = r;
-					lastValidResult = r;
+					// Preserve the user's raw input as the canonical
+					// source. Backend r.source is goccy's re-serialized
+					// AST — often differs from `next` by trailing
+					// newlines / whitespace normalization. If we let that
+					// stale-looking source into result, the seed $effect
+					// below stomps editorSource the moment editorDirty
+					// clears after autosave, and YamlEditor's inbound
+					// dispatch resets scroll + cursor to (0, 0). Preview
+					// reads .model only, so the source substitution has
+					// no visible effect there.
+					result = { ...r, source: next };
+					lastValidResult = { ...r, source: next };
 				}
 			} catch (e) {
 				console.error('[UATron] ParseBuffer', e);
