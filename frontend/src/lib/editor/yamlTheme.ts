@@ -24,7 +24,21 @@ export const uatronYamlTheme = EditorView.theme(
 		},
 		'.cm-activeLine': { background: 'var(--color-surface-alt)' },
 		'.cm-activeLineGutter': { background: 'var(--color-surface-alt)' },
-		'.cm-selectionBackground, ::selection': { background: 'var(--color-accent-bg)' },
+		// Selection — deliberately NOT --color-accent-bg (that value
+		// also backs the .cm-var-token chip; identical bg would merge
+		// selection and chip into one pale blob, and low contrast
+		// against --color-faint would hide comments). Semi-transparent
+		// accent lets syntax color show through while still reading as
+		// "selected".
+		'.cm-selectionBackground': {
+			background: 'color-mix(in srgb, var(--color-accent) 20%, transparent)',
+		},
+		'.cm-focused .cm-selectionBackground': {
+			background: 'color-mix(in srgb, var(--color-accent) 28%, transparent)',
+		},
+		'::selection': {
+			background: 'color-mix(in srgb, var(--color-accent) 20%, transparent)',
+		},
 		'.cm-cursor': { borderLeftColor: 'var(--color-accent)' },
 		// ${namespace.key} chips — see varsHighlight.ts.
 		'.cm-var-token': {
