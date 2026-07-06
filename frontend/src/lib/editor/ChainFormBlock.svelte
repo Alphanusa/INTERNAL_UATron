@@ -114,13 +114,13 @@
 		/>
 		<div class="ml-auto flex items-center gap-1">
 			<button
-				class="btn-ghost"
+				class="btn-mini"
 				onclick={() => void onOpenSnippetPalette(ci)}
 				title="Buka palette snippet">Snippet</button
 			>
-			<button class="btn-ghost" onclick={handleAddTest} title="Tambah test">+ Test</button>
+			<button class="btn-mini" onclick={handleAddTest} title="Tambah test">+ Test</button>
 			<button
-				class="btn-ghost"
+				class="btn-mini-danger"
 				onclick={handleDeleteChain}
 				disabled={!canDelete}
 				title="Hapus chain">× Chain</button

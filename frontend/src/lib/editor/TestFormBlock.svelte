@@ -272,18 +272,19 @@
 		/>
 		<div class="ml-auto flex items-center gap-1">
 			<button
-				class="btn-ghost"
+				class="btn-mini"
 				onclick={() => (collapsed = !collapsed)}
 				title={collapsed ? 'Buka detail' : 'Tutup detail'}
 			>
 				{collapsed ? '▸' : '▾'}
 			</button>
 			<button
-				class="btn-ghost"
+				class="btn-mini"
 				onclick={() => void onSaveSnippet(ci, ti)}
 				title="Simpan test ini sebagai snippet">Snippet</button
 			>
-			<button class="btn-ghost" onclick={handleDelete} title="Hapus test">×</button>
+			<button class="btn-mini-danger" onclick={handleDelete} title="Hapus test">×</button
+			>
 		</div>
 	</header>
 
