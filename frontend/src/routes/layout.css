@@ -1,6 +1,25 @@
 @import 'tailwindcss';
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
+/* Lock light color scheme so form controls (inputs, textareas, selects,
+   scrollbars) don't inherit the OS dark theme and paint dark-on-dark
+   inside the webview. Explicit background + ink on html/body guards
+   against the same on scroll overflow. */
+:root {
+	color-scheme: light;
+}
+html,
+body {
+	background-color: #FFFFFF;
+	color: #17202B;
+}
+input,
+textarea,
+select,
+button {
+	color-scheme: light;
+}
+
 /* Design tokens — plan §11, §15. Aksen biru, permukaan putih. Nanti
    ditutup dengan [data-theme="dark"] block untuk switch tema. */
 @theme {
@@ -132,6 +151,27 @@
 	.progress-seg-idle {
 		@apply h-1.5 rounded-sm bg-[var(--color-border)];
 	}
+	/* Top toolbar — Open / Save As / About / Inspect / Zoom / Exit.
+	   Small, tight, mono captions; hover state reveals the accent. */
+	.tb-btn {
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono text-[var(--color-dim)] hover:bg-[var(--color-accent-bg)] hover:text-[var(--color-accent-deep)] disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--color-dim)];
+	}
+	.tb-btn-danger {
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono text-[var(--color-dim)] hover:bg-[var(--color-fail-bg)] hover:text-[var(--color-fail)];
+	}
+	.tb-sep {
+		@apply mx-1 h-4 w-px bg-[var(--color-border)] self-center;
+	}
+	.tb-zoom {
+		@apply inline-flex items-center rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono text-[var(--color-dim)];
+	}
+	.tb-zoom > button {
+		@apply px-1.5 py-0.5 hover:text-[var(--color-accent-deep)];
+	}
+	.tb-zoom > span {
+		@apply px-1.5 py-0.5 border-x border-[var(--color-border)] tabular-nums;
+	}
+
 	.mode-toggle {
 		@apply inline-flex rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-[11.5px] font-mono;
 	}
@@ -152,6 +192,49 @@
 	}
 	.splitter-drag {
 		@apply bg-[var(--color-accent)];
+	}
+
+	/* Vertically-resizable pre container for run output. Uses the
+	   native CSS `resize: vertical` — a small grip appears at the
+	   bottom-right corner. Overflow scrolls inside so the outer
+	   layout never grows. */
+	.result-pane {
+		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface-alt)] p-2 font-mono text-[11.5px] leading-relaxed overflow-auto;
+		resize: vertical;
+		min-height: 60px;
+		max-height: 640px;
+		height: 180px;
+	}
+	.result-pane-fail {
+		@apply rounded border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2 font-mono text-[11.5px] leading-relaxed overflow-auto;
+		resize: vertical;
+		min-height: 60px;
+		max-height: 640px;
+		height: 180px;
+	}
+
+	/* Form-editor long-scroll layout ("WordPress-like"). Card sections
+	   stack vertically with clear separators, no chain/test picker. */
+	.fe-chain {
+		@apply rounded-md border border-[var(--color-border)] bg-[var(--color-surface)];
+	}
+	.fe-chain-head {
+		@apply flex items-center gap-2 px-3 py-2 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] rounded-t-md;
+	}
+	.fe-chain-badge {
+		@apply rounded bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider;
+	}
+	.fe-test {
+		@apply border-t border-[var(--color-border)] px-3 py-3;
+	}
+	.fe-test:first-of-type {
+		@apply border-t-0;
+	}
+	.fe-test-head {
+		@apply flex items-center gap-2 flex-wrap;
+	}
+	.fe-input {
+		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)];
 	}
 }
 

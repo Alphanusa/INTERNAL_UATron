@@ -1358,6 +1358,67 @@ func isReadOnlyErr(err error) bool {
 		errors.Is(err, os.ErrPermission)
 }
 
+// --- Toolbar helpers (native dialogs, devtools, quit) ------------------
+
+// OpenFileDialog shows the native "Open" picker filtered to yaml files
+// and returns the chosen path. Empty string = user cancelled.
+func (a *AppService) OpenFileDialog() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not running")
+	}
+	d := application.OpenFileDialog().
+		SetTitle("Open uat.yml").
+		AddFilter("UAT scenario (yaml)", "*.yml;*.yaml").
+		AddFilter("All files", "*.*")
+	if w := app.Window.Current(); w != nil {
+		d = d.AttachToWindow(w)
+	}
+	path, err := d.PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// SaveFileDialogAs shows the native "Save As" picker filtered to yaml
+// files and returns the chosen path. Empty string = user cancelled.
+func (a *AppService) SaveFileDialogAs() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not running")
+	}
+	d := application.SaveFileDialog().
+		SetTitle("Save uat.yml as").
+		AddFilter("UAT scenario (yaml)", "*.yml;*.yaml").
+		SetFilename("uat.yml")
+	if w := app.Window.Current(); w != nil {
+		d = d.AttachToWindow(w)
+	}
+	path, err := d.PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// OpenDevTools flips the webview inspector open — for the toolbar
+// "Inspect element" button. No-op if no window is current.
+func (a *AppService) OpenDevTools() {
+	if app := application.Get(); app != nil {
+		if w := app.Window.Current(); w != nil {
+			w.OpenDevTools()
+		}
+	}
+}
+
+// Quit terminates the app — called from the toolbar Exit button.
+func (a *AppService) Quit() {
+	if app := application.Get(); app != nil {
+		app.Quit()
+	}
+}
+
 // --- Recent files ---------------------------------------------------------
 
 func (a *AppService) RecentFiles() []RecentFile {

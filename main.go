@@ -38,9 +38,10 @@ func main() {
 	})
 
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:  "UATron",
-		Width:  1200,
-		Height: 780,
+		Title:           "UATron",
+		Width:           1200,
+		Height:          780,
+		DevToolsEnabled: true,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,

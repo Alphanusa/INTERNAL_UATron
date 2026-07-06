@@ -59,6 +59,15 @@
 	let recent = $state<RecentFile[]>([]);
 	let showWelcome = $state<boolean>(true);
 
+	// About modal + zoom level. Zoom scales the entire app via CSS
+	// custom property + `zoom`; Wails webview honors both. Clamp to
+	// [0.6, 1.8] so the layout can't collapse or explode.
+	let showAbout = $state<boolean>(false);
+	let zoom = $state<number>(1);
+	function setZoom(next: number) {
+		zoom = Math.min(1.8, Math.max(0.6, Math.round(next * 100) / 100));
+	}
+
 	// Build editor state — separate from result.source so the user can
 	// have unsaved edits without those bleeding into Preview/Run before
 	// they parse valid.
@@ -672,6 +681,62 @@
 		await load();
 	}
 
+	// Toolbar: Open file — launch native picker, then load.
+	async function toolbarOpen() {
+		try {
+			const p = await AppService.OpenFileDialog();
+			if (!p) return;
+			path = p;
+			showWelcome = false;
+			mode = 'run';
+			await load();
+		} catch (e) {
+			alert(`Open gagal: ${e}`);
+		}
+	}
+
+	// Toolbar: Save As — pick a target then save current source there.
+	async function toolbarSaveAs() {
+		try {
+			const p = await AppService.SaveFileDialogAs();
+			if (!p) return;
+			await AppService.SaveYAMLAs(p);
+			path = p;
+			try {
+				await AppService.WatchYAML(p);
+				watching = true;
+			} catch {
+				watching = false;
+			}
+			saveStatus = 'saved as';
+			setTimeout(() => (saveStatus = ''), 1500);
+			try {
+				recent = await AppService.RecentFiles();
+			} catch {
+				/* noop */
+			}
+		} catch (e) {
+			alert(`Save As gagal: ${e}`);
+		}
+	}
+
+	function toolbarInspect() {
+		void AppService.OpenDevTools().catch((e) =>
+			console.warn('[UATron] OpenDevTools', e),
+		);
+	}
+
+	async function toolbarExit() {
+		if (session?.dirty || editorDirty) {
+			if (!window.confirm('Ada perubahan belum tersimpan. Tetap keluar?')) return;
+		}
+		try {
+			await AppService.Quit();
+		} catch (e) {
+			console.warn('[UATron] Quit', e);
+		}
+	}
+
 	async function newProject(p: string) {
 		path = p;
 		showWelcome = false;
@@ -784,63 +849,71 @@
 	}
 </script>
 
-<div class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans">
-	<!-- Top bar -->
+<div
+	class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans"
+	style="zoom: {zoom};"
+>
+	<!-- Toolbar row: logo · file actions · view actions · exit -->
 	<header
-		class="flex items-center gap-4 border-b border-[var(--color-border)] px-4 py-2.5 shrink-0"
+		class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5 shrink-0 bg-[var(--color-surface-alt)]"
 	>
-		<div class="flex items-center gap-2">
-			<div class="h-6 w-6 rounded-md bg-[var(--color-accent)] grid place-items-center">
-				<span class="text-white text-[11px] font-semibold tracking-tight">UA</span>
-			</div>
-			<span class="font-mono text-[15px] font-semibold">
-				UA<span class="text-[var(--color-accent)]">Tron</span>
-			</span>
-		</div>
-		<div class="mode-toggle">
-			<button
-				class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-				onclick={() => (mode = 'build')}>Build</button
-			>
-			<button
-				class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-				onclick={() => {
-					mode = 'run';
-					activeTab = 'log';
-					drawerOpen = true;
-					void refreshSession();
-				}}>Run</button
-			>
-		</div>
-		{#if session?.dirty}
-			<span
-				class="h-2 w-2 rounded-full bg-[var(--color-run)]"
-				title="Perubahan belum tersimpan"
-			></span>
-		{/if}
-		{#if session?.cached_in === 'userdata'}
-			<span
-				class="text-[10.5px] font-mono rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
-				title="Cache env disimpan di direktori userdata (folder project read-only)."
-			>
-				userdata cache
-			</span>
-		{/if}
-		<span
-			class="text-[11px] font-mono text-[var(--color-faint)] pl-3 border-l border-[var(--color-border)]"
-			title="Verdict + chain params tersimpan per environment (Step 10)."
-		>
-			autosave · cache env
+		<span class="font-mono text-[14px] font-semibold text-[var(--color-ink)] pr-3">
+			UA<span class="text-[var(--color-accent)]">Tron</span>
 		</span>
+		<button class="tb-btn" onclick={toolbarOpen} title="Buka uat.yml">
+			<span aria-hidden="true">📂</span> Open
+		</button>
+		<button
+			class="tb-btn"
+			onclick={toolbarSaveAs}
+			disabled={!result?.model}
+			title="Simpan sebagai file lain"
+		>
+			<span aria-hidden="true">💾</span> Save As
+		</button>
+		<button
+			class="tb-btn"
+			onclick={() => (showExportDialog = true)}
+			disabled={!result?.model}
+			title="Export UAT report (HTML)"
+		>
+			<span aria-hidden="true">↗</span> Export
+		</button>
+		<span class="tb-sep"></span>
+		<button class="tb-btn" onclick={() => (showAbout = true)} title="Tentang UATron">
+			<span aria-hidden="true">ℹ</span> About
+		</button>
+		<button class="tb-btn" onclick={toolbarInspect} title="Buka developer tools">
+			<span aria-hidden="true">🔍</span> Inspect
+		</button>
+		<span class="tb-sep"></span>
+		<div class="tb-zoom" title="Zoom">
+			<button onclick={() => setZoom(zoom - 0.1)} aria-label="Zoom out">−</button>
+			<span>{Math.round(zoom * 100)}%</span>
+			<button onclick={() => setZoom(zoom + 0.1)} aria-label="Zoom in">+</button>
+			<button onclick={() => setZoom(1)} aria-label="Reset zoom" title="Reset zoom">⤾</button>
+		</div>
+		<span class="tb-sep"></span>
+		<button class="tb-btn-danger" onclick={toolbarExit} title="Keluar dari UATron">
+			<span aria-hidden="true">✕</span> Exit
+		</button>
+
 		<div class="ml-auto flex items-center gap-2">
-			<button
-				class="btn-ghost"
-				onclick={() => (showExportDialog = true)}
-				disabled={!result?.model}
-				title="Export UAT report (HTML)"
-			>
-				Export
-			</button>
+			<div class="mode-toggle">
+				<button
+					class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+					onclick={() => (mode = 'build')}>Build</button
+				>
+				<button
+					class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+					onclick={() => {
+						mode = 'run';
+						activeTab = 'log';
+						drawerOpen = true;
+						void refreshSession();
+					}}>Run</button
+				>
+			</div>
 			<EnvSelector
 				envs={session?.envs ?? []}
 				activeId={session?.env_id ?? ''}
@@ -849,19 +922,64 @@
 				onManage={() => (showEnvManager = true)}
 			/>
 			<div
-				class="flex items-center gap-2 text-[11.5px] font-mono {backendOk
+				class="flex items-center gap-1 text-[11px] font-mono {backendOk
 					? 'text-[var(--color-pass)]'
 					: 'text-[var(--color-fail)]'}"
+				title="Backend health"
 			>
 				<span
 					class="h-1.5 w-1.5 rounded-full {backendOk
 						? 'bg-[var(--color-pass)]'
 						: 'bg-[var(--color-fail)]'}"
 				></span>
-				backend: {backend}
+				{backend}
 			</div>
 		</div>
 	</header>
+
+	<!-- Status strip: file path, dirty dot, cache warnings, watching -->
+	{#if path || session?.cached_in === 'userdata'}
+		<div
+			class="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-1 bg-[var(--color-surface)] text-[11px] font-mono text-[var(--color-dim)]"
+		>
+			{#if path}
+				<span class="truncate" title={path}>{path}</span>
+			{/if}
+			{#if session?.dirty}
+				<span
+					class="inline-flex items-center gap-1 text-[var(--color-run)]"
+					title="Perubahan belum tersimpan"
+				>
+					<span class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"></span>
+					unsaved
+				</span>
+			{/if}
+			{#if session?.cached_in === 'userdata'}
+				<span
+					class="rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
+					title="Cache env disimpan di direktori userdata (folder project read-only)."
+				>
+					userdata cache
+				</span>
+			{/if}
+			<span class="ml-auto">autosave · cache env</span>
+			<span
+				class="inline-flex items-center gap-1 {watching
+					? 'text-[var(--color-pass)]'
+					: 'text-[var(--color-faint)]'}"
+				title={watching
+					? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
+					: 'File tidak sedang di-watch.'}
+			>
+				<span
+					class="h-1.5 w-1.5 rounded-full {watching
+						? 'bg-[var(--color-pass)]'
+						: 'bg-[var(--color-faint)]'}"
+				></span>
+				watching: {watching ? '✓' : '✗'}
+			</span>
+		</div>
+	{/if}
 
 	{#if showEnvManager}
 		<EnvManager
@@ -901,48 +1019,6 @@
 			onForget={forgetRecent}
 		/>
 	{/if}
-
-	<!-- Load bar -->
-	<div
-		class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-2.5 bg-[var(--color-surface-alt)]"
-	>
-		<label
-			for="uat-path"
-			class="text-[11px] font-mono uppercase tracking-wider text-[var(--color-dim)]">uat.yml</label
-		>
-		<input
-			id="uat-path"
-			type="text"
-			bind:value={path}
-			class="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-			placeholder="docs/uat.yml"
-			onkeydown={(e) => {
-				if (e.key === 'Enter') load();
-			}}
-		/>
-		<button
-			class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-[12.5px] font-medium text-white hover:brightness-110 disabled:opacity-50"
-			onclick={() => load()}
-			disabled={loading}
-		>
-			{loading ? 'Loading…' : 'Load'}
-		</button>
-		<span
-			class="ml-2 flex items-center gap-1.5 text-[11px] font-mono {watching
-				? 'text-[var(--color-pass)]'
-				: 'text-[var(--color-faint)]'}"
-			title={watching
-				? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
-				: 'File tidak sedang di-watch.'}
-		>
-			<span
-				class="h-1.5 w-1.5 rounded-full {watching
-					? 'bg-[var(--color-pass)]'
-					: 'bg-[var(--color-faint)]'}"
-			></span>
-			watching: {watching ? '✓' : '✗'}
-		</span>
-	</div>
 
 	<!-- Main -->
 	<main class="flex-1 min-h-0 overflow-hidden bg-[var(--color-surface)]">
@@ -1200,4 +1276,59 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if showAbout}
+		<div
+			class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+			role="dialog"
+			aria-modal="true"
+			tabindex="-1"
+			onclick={() => (showAbout = false)}
+			onkeydown={(e) => {
+				if (e.key === 'Escape') showAbout = false;
+			}}
+		>
+			<!-- svelte-ignore a11y_click_events_have_key_events -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<div
+				class="w-[480px] max-w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-6 space-y-3"
+				role="document"
+				onclick={(e) => e.stopPropagation()}
+			>
+				<div class="flex items-center gap-3">
+					<div
+						class="h-9 w-9 rounded-md bg-[var(--color-accent)] grid place-items-center text-white font-mono font-semibold"
+					>
+						UA
+					</div>
+					<div>
+						<p class="text-[16px] font-semibold">UATron</p>
+						<p class="text-[11.5px] text-[var(--color-dim)]">
+							UAT orchestration untuk tester manusia
+						</p>
+					</div>
+				</div>
+				<p class="text-[12.5px] text-[var(--color-dim)] leading-relaxed">
+					Skenario acceptance test yang mencampur perintah <code class="font-mono">command</code>
+					dan panggilan <code class="font-mono">http</code>, dinilai sendiri oleh tester
+					(Pass / Failed / Skip).
+				</p>
+				<dl class="text-[11.5px] font-mono grid grid-cols-[80px_1fr] gap-y-1">
+					<dt class="text-[var(--color-faint)]">backend</dt>
+					<dd class={backendOk ? 'text-[var(--color-pass)]' : 'text-[var(--color-fail)]'}>
+						{backend}
+					</dd>
+					<dt class="text-[var(--color-faint)]">zoom</dt>
+					<dd>{Math.round(zoom * 100)}%</dd>
+					{#if session?.env_name}
+						<dt class="text-[var(--color-faint)]">env</dt>
+						<dd>{session.env_name}</dd>
+					{/if}
+				</dl>
+				<div class="flex justify-end pt-2">
+					<button class="btn-ghost" onclick={() => (showAbout = false)}>Tutup</button>
+				</div>
+			</div>
+		</div>
+	{/if}
 </div>

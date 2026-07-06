@@ -404,3 +404,19 @@ export function ForgetRecent(path: string): $CancellablePromise<void> {
 export function SaveLayoutPrefs(p: LayoutPrefs): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.SaveLayoutPrefs", p);
 }
+
+export function OpenFileDialog(): $CancellablePromise<string> {
+	return $Call.ByName("main.AppService.OpenFileDialog");
+}
+
+export function SaveFileDialogAs(): $CancellablePromise<string> {
+	return $Call.ByName("main.AppService.SaveFileDialogAs");
+}
+
+export function OpenDevTools(): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.OpenDevTools");
+}
+
+export function Quit(): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.Quit");
+}

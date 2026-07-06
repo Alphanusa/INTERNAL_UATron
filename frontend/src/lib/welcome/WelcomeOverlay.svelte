@@ -1,11 +1,13 @@
 <script lang="ts">
-	import type { RecentFile } from '$lib/bindings/github.com/alphanusa/uatron';
+	import {
+		AppService,
+		type RecentFile,
+	} from '$lib/bindings/github.com/alphanusa/uatron';
 
-	// Full-screen welcome when no document is loaded. Offers two entry
-	// points that also set the initial mode per plan §14:
-	//   - New project  → mode "build" (editor lands Step 11).
-	//   - Open project → mode "run".
-	// Recent files below are all Open-style.
+	// Full-screen welcome when no document is loaded. Two entry points
+	// per plan §14 — New (starts Build mode) and Open (starts Run
+	// mode). Both use native OS pickers so the tester never has to type
+	// or paste a path.
 	let {
 		recent,
 		onNew,
@@ -18,9 +20,8 @@
 		onForget: (path: string) => void;
 	} = $props();
 
-	let newPath = $state<string>('');
-	let openPath = $state<string>('');
 	let error = $state<string>('');
+	let busy = $state<boolean>(false);
 
 	function basename(p: string): string {
 		const i = Math.max(p.lastIndexOf('/'), p.lastIndexOf('\\'));
@@ -31,23 +32,30 @@
 		return i >= 0 ? p.slice(0, i) : '';
 	}
 
-	function submitNew() {
+	async function browseOpen() {
 		error = '';
-		const p = newPath.trim();
-		if (!p) {
-			error = 'Path project baru diperlukan';
-			return;
+		busy = true;
+		try {
+			const p = await AppService.OpenFileDialog();
+			if (p) onOpen(p);
+		} catch (e) {
+			error = String(e);
+		} finally {
+			busy = false;
 		}
-		onNew(p);
 	}
-	function submitOpen() {
+
+	async function browseNew() {
 		error = '';
-		const p = openPath.trim();
-		if (!p) {
-			error = 'Path uat.yml yang mau dibuka diperlukan';
-			return;
+		busy = true;
+		try {
+			const p = await AppService.SaveFileDialogAs();
+			if (p) onNew(p);
+		} catch (e) {
+			error = String(e);
+		} finally {
+			busy = false;
 		}
-		onOpen(p);
 	}
 </script>
 
@@ -57,14 +65,14 @@
 			<p class="pv-eyebrow">UATron</p>
 			<h1 class="pv-title">UAT orchestration untuk tester manusia</h1>
 			<p class="text-[13px] text-[var(--color-dim)]">
-				Rangkai skenario command + http dalam satu chain, jalankan, dan berikan
-				verdict Pass / Failed / Skip sendiri.
+				Rangkai skenario command + http dalam satu chain, jalankan, dan berikan verdict
+				Pass / Failed / Skip sendiri.
 			</p>
 		</header>
 
 		<div class="grid grid-cols-2 gap-4">
 			<section
-				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-3"
+				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-5 space-y-3"
 			>
 				<p
 					class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
@@ -72,22 +80,20 @@
 					New project
 				</p>
 				<p class="text-[12px] text-[var(--color-dim)]">
-					Bikin <code class="font-mono">uat.yml</code> baru dari template minimal.
+					Bikin <code class="font-mono">uat.yml</code> baru dari template minimal — pilih
+					lokasinya lewat file browser.
 				</p>
-				<input
-					type="text"
-					placeholder="mis. /home/tester/proj/uat.yml"
-					class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-					bind:value={newPath}
-					onkeydown={(e) => {
-						if (e.key === 'Enter') submitNew();
-					}}
-				/>
-				<button class="btn-run w-full justify-center" onclick={submitNew}>+ New</button>
+				<button
+					class="btn-run w-full justify-center"
+					onclick={browseNew}
+					disabled={busy}
+				>
+					+ New project…
+				</button>
 			</section>
 
 			<section
-				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-3"
+				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-5 space-y-3"
 			>
 				<p
 					class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
@@ -95,19 +101,12 @@
 					Open project
 				</p>
 				<p class="text-[12px] text-[var(--color-dim)]">
-					Buka <code class="font-mono">uat.yml</code> yang sudah ada.
+					Buka <code class="font-mono">uat.yml</code> yang sudah ada dari komputermu.
 				</p>
-				<input
-					type="text"
-					placeholder="mis. docs/uat.yml"
-					class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-					bind:value={openPath}
-					onkeydown={(e) => {
-						if (e.key === 'Enter') submitOpen();
-					}}
-				/>
-				<button class="btn-ghost w-full justify-center" onclick={submitOpen}
-					>⬆ Open</button
+				<button
+					class="btn-ghost w-full justify-center"
+					onclick={browseOpen}
+					disabled={busy}>⬆ Open project…</button
 				>
 			</section>
 		</div>

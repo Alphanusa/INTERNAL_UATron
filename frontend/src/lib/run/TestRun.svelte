@@ -24,7 +24,10 @@
 		onVerdict: (value: string, note: string) => void;
 	} = $props();
 
-	let expanded = $state<boolean>(false);
+	// Expand by default once a report arrives — so the tester sees
+	// output the moment a run finishes without another click. Also
+	// auto-collapse on reset (no report → collapsed).
+	let expanded = $state<boolean>(true);
 	let bodyTab = $state<'json' | 'raw'>('json');
 
 	const modePillClass = $derived.by(() => {
@@ -123,7 +126,9 @@
 			</div>
 		{/if}
 
-		<!-- Actual result — collapsed by default. -->
+		<!-- Actual result — expanded by default once a run has produced
+		     one; the pre containers are vertically resizable so the tester
+		     can drag them larger without losing the row header/verdict. -->
 		<div>
 			<button
 				class="text-[11.5px] font-mono uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)]"
@@ -135,6 +140,9 @@
 						>{report.duration_ms}ms</span
 					>
 				{/if}
+				<span class="ml-2 text-[10px] text-[var(--color-faint)] italic">
+					(drag sudut kanan-bawah panel untuk resize)
+				</span>
 			</button>
 			{#if expanded}
 				<div class="mt-2 space-y-2">
@@ -175,21 +183,18 @@
 							>
 						</div>
 						{#if bodyTab === 'json' && report.http.json != null}
-							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(
+							<pre class="result-pane whitespace-pre-wrap">{JSON.stringify(
 									report.http.json,
 									null,
 									2,
 								)}</pre>
 						{:else}
-							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-									.http.body || '(empty)'}</pre>
+							<pre class="result-pane whitespace-pre-wrap">{report.http.body ||
+									'(empty)'}</pre>
 						{/if}
 						<details class="text-[11.5px]">
 							<summary class="cursor-pointer text-[var(--color-dim)]">Headers</summary>
-							<pre
-								class="mt-1 max-h-40 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono whitespace-pre-wrap">{fmtHeaders(
+							<pre class="result-pane whitespace-pre-wrap mt-1" style="height: 120px;">{fmtHeaders(
 									report.http.headers,
 								)}</pre>
 						</details>
@@ -200,17 +205,15 @@
 						{#if report.command.stdout}
 							<div>
 								<p class="pv-label">stdout</p>
-								<pre
-									class="max-h-48 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-										.command.stdout}</pre>
+								<pre class="result-pane whitespace-pre-wrap mt-1">{report.command
+										.stdout}</pre>
 							</div>
 						{/if}
 						{#if report.command.stderr}
 							<div>
 								<p class="pv-label">stderr</p>
-								<pre
-									class="max-h-48 overflow-auto rounded border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-										.command.stderr}</pre>
+								<pre class="result-pane-fail whitespace-pre-wrap mt-1">{report.command
+										.stderr}</pre>
 							</div>
 						{/if}
 					{/if}
