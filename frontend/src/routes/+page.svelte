@@ -22,7 +22,8 @@
 	import WelcomeOverlay from '$lib/welcome/WelcomeOverlay.svelte';
 	import YamlEditor from '$lib/editor/YamlEditor.svelte';
 	import FormEditor from '$lib/editor/FormEditor.svelte';
-	import type { ParseError } from '$lib/bindings/github.com/alphanusa/uatron';
+	import SnippetPalette from '$lib/snippet/SnippetPalette.svelte';
+	import type { ParseError, SnippetView } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
 	let backend = $state<string>('...');
@@ -68,6 +69,11 @@
 
 	// Sub-toggle Form/Code di pane kiri mode Build.
 	let subMode = $state<'form' | 'code'>('code');
+
+	// Snippet palette state (Step 13).
+	let snippets = $state<SnippetView[]>([]);
+	let showSnippetPalette = $state<boolean>(false);
+	let snippetTargetCI = $state<number>(0);
 
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
@@ -523,6 +529,56 @@
 		}
 	}
 
+	// --- Snippet library (Step 13) ---------------------------------------
+
+	async function refreshSnippets() {
+		try {
+			snippets = await AppService.Snippets();
+		} catch (e) {
+			console.warn('[UATron] Snippets', e);
+		}
+	}
+
+	async function onFormSaveSnippet(ci: number, ti: number) {
+		const name = window.prompt('Nama snippet:', 'New snippet');
+		if (name === null || !name.trim()) return;
+		const description = window.prompt('Deskripsi (opsional):', '') ?? '';
+		try {
+			await AppService.SaveTestAsSnippet(ci, ti, name.trim(), description.trim());
+			await refreshSnippets();
+			saveStatus = 'snippet disimpan';
+			setTimeout(() => (saveStatus = ''), 1500);
+		} catch (e) {
+			alert(`Save snippet gagal: ${e}`);
+		}
+	}
+
+	async function onFormOpenSnippetPalette(ci: number) {
+		snippetTargetCI = ci;
+		await refreshSnippets();
+		showSnippetPalette = true;
+	}
+
+	async function onSnippetInsert(id: string) {
+		try {
+			const r = await AppService.InsertSnippet(snippetTargetCI, id);
+			adoptResult(r, 'snippet inserted');
+			showSnippetPalette = false;
+		} catch (e) {
+			console.error('[UATron] InsertSnippet', e);
+		}
+	}
+
+	async function onSnippetDelete(id: string) {
+		if (!window.confirm('Hapus snippet?')) return;
+		try {
+			await AppService.DeleteSnippet(id);
+			await refreshSnippets();
+		} catch (e) {
+			console.error('[UATron] DeleteSnippet', e);
+		}
+	}
+
 	// --- Welcome / New / Open ------------------------------------------
 
 	async function openFromWelcome(p: string) {
@@ -732,6 +788,15 @@
 		/>
 	{/if}
 
+	{#if showSnippetPalette}
+		<SnippetPalette
+			{snippets}
+			onClose={() => (showSnippetPalette = false)}
+			onInsert={onSnippetInsert}
+			onDelete={onSnippetDelete}
+		/>
+	{/if}
+
 	{#if showWelcome}
 		<WelcomeOverlay
 			{recent}
@@ -843,6 +908,8 @@
 								onDeleteChain={onFormDeleteChain}
 								onAddTest={onFormAddTest}
 								onDeleteTest={onFormDeleteTest}
+								onSaveSnippet={onFormSaveSnippet}
+								onOpenSnippetPalette={onFormOpenSnippetPalette}
 							/>
 						{:else}
 							<YamlEditor

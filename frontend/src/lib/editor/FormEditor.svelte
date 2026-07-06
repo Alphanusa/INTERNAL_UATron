@@ -21,6 +21,8 @@
 		onDeleteChain,
 		onAddTest,
 		onDeleteTest,
+		onSaveSnippet,
+		onOpenSnippetPalette,
 	}: {
 		model: Config | null;
 		onPatch: (ci: number, ti: number, subPath: string, value: unknown) => Promise<void>;
@@ -30,6 +32,8 @@
 		onDeleteChain: (ci: number) => Promise<void>;
 		onAddTest: (ci: number, id: string, name: string) => Promise<void>;
 		onDeleteTest: (ci: number, ti: number) => Promise<void>;
+		onSaveSnippet: (ci: number, ti: number) => Promise<void>;
+		onOpenSnippetPalette: (ci: number) => Promise<void>;
 	} = $props();
 
 	// Selected chain + test coordinates. Kept independent so switching
@@ -494,6 +498,21 @@
 				onclick={handleDeleteTest}
 				disabled={!selectedTest}
 				title="Hapus test">× Test</button
+			>
+		</div>
+
+		<!-- Snippet actions -->
+		<div class="flex items-center gap-2 -mt-2">
+			<button
+				class="btn-ghost"
+				onclick={() => void onOpenSnippetPalette(selectedCI)}
+				title="Buka palette snippet">Insert snippet</button
+			>
+			<button
+				class="btn-ghost"
+				onclick={() => void onSaveSnippet(selectedCI, selectedTI)}
+				disabled={!selectedTest}
+				title="Simpan test ini sebagai snippet">Save snippet</button
 			>
 		</div>
 

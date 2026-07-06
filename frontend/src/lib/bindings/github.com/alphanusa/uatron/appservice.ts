@@ -168,6 +168,13 @@ export interface RecentFile {
 	opened_at: string;
 }
 
+export interface SnippetView {
+	id: string;
+	name: string;
+	description: string;
+	created_at: string;
+}
+
 export interface SessionState {
 	chain_params: Record<number, Record<string, unknown>>;
 	verdicts: Record<number, Record<number, Verdict>>;
@@ -260,6 +267,30 @@ export function DeleteTest(
 	testIdx: number,
 ): $CancellablePromise<LoadResult> {
 	return $Call.ByName("main.AppService.DeleteTest", chainIdx, testIdx);
+}
+
+export function Snippets(): $CancellablePromise<SnippetView[]> {
+	return $Call.ByName("main.AppService.Snippets");
+}
+
+export function SaveTestAsSnippet(
+	chainIdx: number,
+	testIdx: number,
+	name: string,
+	description: string,
+): $CancellablePromise<SnippetView> {
+	return $Call.ByName("main.AppService.SaveTestAsSnippet", chainIdx, testIdx, name, description);
+}
+
+export function InsertSnippet(
+	chainIdx: number,
+	snippetID: string,
+): $CancellablePromise<LoadResult> {
+	return $Call.ByName("main.AppService.InsertSnippet", chainIdx, snippetID);
+}
+
+export function DeleteSnippet(id: string): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.DeleteSnippet", id);
 }
 
 export function WatchYAML(path: string): $CancellablePromise<void> {

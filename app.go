@@ -18,6 +18,7 @@ import (
 	"github.com/alphanusa/uatron/internal/environment"
 	"github.com/alphanusa/uatron/internal/model"
 	"github.com/alphanusa/uatron/internal/recent"
+	"github.com/alphanusa/uatron/internal/snippet"
 	"github.com/alphanusa/uatron/internal/watcher"
 	"github.com/alphanusa/uatron/internal/yamlstore"
 )
@@ -1123,6 +1124,114 @@ func (a *AppService) DeleteTest(chainIdx, testIdx int) *LoadResult {
 		return errResult(err)
 	}
 	return a.finishPatchLocked()
+}
+
+// --- Snippet library (Step 13) --------------------------------------------
+
+// SnippetView is the JSON-friendly shape sent to the frontend for
+// palette listing. The raw test blob stays on disk — Insert reads it
+// straight through, no need to shuttle the whole test through the UI.
+type SnippetView struct {
+	ID          string    `json:"id"`
+	Name        string    `json:"name"`
+	Description string    `json:"description"`
+	CreatedAt   time.Time `json:"created_at"`
+}
+
+func toSnippetView(s snippet.Snippet) SnippetView {
+	return SnippetView{
+		ID:          s.ID,
+		Name:        s.Name,
+		Description: s.Description,
+		CreatedAt:   s.CreatedAt,
+	}
+}
+
+// Snippets lists all saved snippets (newest first). Errors bubble as
+// an empty list so the frontend can render without special-casing.
+func (a *AppService) Snippets() []SnippetView {
+	list, err := snippet.List()
+	if err != nil {
+		return []SnippetView{}
+	}
+	out := make([]SnippetView, 0, len(list))
+	for _, s := range list {
+		out = append(out, toSnippetView(s))
+	}
+	return out
+}
+
+// SaveTestAsSnippet freezes chains[chainIdx].tests[testIdx] as a
+// snippet. Both name and (optional) description come from the form.
+func (a *AppService) SaveTestAsSnippet(chainIdx, testIdx int, name, description string) (*SnippetView, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return nil, errors.New("no document loaded")
+	}
+	cfg := a.doc.Model()
+	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
+		return nil, fmt.Errorf("chain %d out of range", chainIdx)
+	}
+	tests := cfg.Chains[chainIdx].Tests
+	if testIdx < 0 || testIdx >= len(tests) {
+		return nil, fmt.Errorf("test %d out of range", testIdx)
+	}
+	blob, err := json.Marshal(tests[testIdx])
+	if err != nil {
+		return nil, err
+	}
+	s, err := snippet.Save(name, description, blob)
+	if err != nil {
+		return nil, err
+	}
+	view := toSnippetView(*s)
+	return &view, nil
+}
+
+// InsertSnippet reads snippetID's stored test and appends a copy to
+// chains[chainIdx].tests. The inserted test always gets a fresh
+// chain-scoped id via the same "TC-{ci}-{seq}" scheme as AddTest,
+// regardless of what the snippet blob carried — so re-inserting the
+// same snippet never causes id collisions.
+func (a *AppService) InsertSnippet(chainIdx int, snippetID string) *LoadResult {
+	s, err := snippet.Get(snippetID)
+	if err != nil {
+		return errResult(err)
+	}
+	var testMap map[string]any
+	if err := json.Unmarshal(s.Test, &testMap); err != nil {
+		return errResult(fmt.Errorf("snippet payload: %w", err))
+	}
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return errResult(errors.New("no document loaded"))
+	}
+	cfg := a.doc.Model()
+	if chainIdx < 0 || chainIdx >= len(cfg.Chains) {
+		return errResult(fmt.Errorf("chain %d out of range", chainIdx))
+	}
+	// Rewrite the id so re-insert never collides.
+	testMap["id"] = fmt.Sprintf("TC-%d-%02d",
+		chainIdx+1, len(cfg.Chains[chainIdx].Tests)+1)
+	testsPath := fmt.Sprintf("$.chains[%d].tests", chainIdx)
+	if len(cfg.Chains[chainIdx].Tests) == 0 {
+		if err := a.doc.SetPath(testsPath, []map[string]any{testMap}); err != nil {
+			return errResult(err)
+		}
+	} else {
+		if err := a.doc.InsertSequenceItem(testsPath,
+			len(cfg.Chains[chainIdx].Tests), testMap); err != nil {
+			return errResult(err)
+		}
+	}
+	return a.finishPatchLocked()
+}
+
+// DeleteSnippet removes a snippet from disk. Missing = no error.
+func (a *AppService) DeleteSnippet(id string) error {
+	return snippet.Delete(id)
 }
 
 // isReadOnlyErr recognises the same signals as

@@ -23,4 +23,5 @@ export type {
 	LogEvent,
 	EnvView,
 	RecentFile,
+	SnippetView,
 } from "./appservice.js";
