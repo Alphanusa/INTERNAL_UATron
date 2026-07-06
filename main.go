@@ -46,11 +46,19 @@ func main() {
 		},
 	})
 
+	// Attach the application menu BEFORE creating the window: on
+	// Windows the WebviewWindow reads globalApplication.applicationMenu
+	// during construction (only when UseApplicationMenu=true) and sets
+	// it on the HWND once. Register-then-create ensures the menu bar
+	// actually appears under the title bar.
+	app.Menu.SetApplicationMenu(buildAppMenu(app, svc))
+
 	app.Window.NewWithOptions(application.WebviewWindowOptions{
-		Title:           "UATron",
-		Width:           1200,
-		Height:          780,
-		DevToolsEnabled: true,
+		Title:              "UATron",
+		Width:              1200,
+		Height:             780,
+		DevToolsEnabled:    true,
+		UseApplicationMenu: true,
 		Mac: application.MacWindow{
 			InvisibleTitleBarHeight: 50,
 			Backdrop:                application.MacBackdropTranslucent,
@@ -59,8 +67,6 @@ func main() {
 		BackgroundColour: application.NewRGB(255, 255, 255),
 		URL:              "/",
 	})
-
-	app.Menu.SetApplicationMenu(buildAppMenu(app, svc))
 
 	if err := app.Run(); err != nil {
 		log.Fatal(err)
