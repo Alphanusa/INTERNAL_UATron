@@ -1127,7 +1127,7 @@
 	>
 		<div class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 h-9 shrink-0">
 			<button
-				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
 					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
@@ -1142,7 +1142,7 @@
 				{/if}
 			</button>
 			<button
-				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
 					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
@@ -1161,7 +1161,7 @@
 			</button>
 			{#if hasError}
 				<button
-					class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+					class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 					'error'
 						? 'bg-[var(--color-fail-bg)] text-[var(--color-fail)] border border-[var(--color-fail)]'
 						: 'text-[var(--color-fail)] hover:brightness-90'}"

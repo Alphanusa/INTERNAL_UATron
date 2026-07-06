@@ -294,7 +294,7 @@
 			<div class="grid grid-cols-[110px_1fr] gap-2 items-start">
 				<label
 					for="fm-{ci}-{ti}-module"
-					class="text-[11.5px] font-mono text-[var(--color-dim)] pt-1">Modul</label
+					class="fe-label">Modul</label
 				>
 				<input
 					id="fm-{ci}-{ti}-module"
@@ -307,7 +307,7 @@
 
 				<label
 					for="fm-{ci}-{ti}-desc"
-					class="text-[11.5px] font-mono text-[var(--color-dim)] pt-1">Deskripsi</label
+					class="fe-label">Deskripsi</label
 				>
 				<textarea
 					id="fm-{ci}-{ti}-desc"
@@ -320,7 +320,7 @@
 
 				<label
 					for="fm-{ci}-{ti}-exp"
-					class="text-[11.5px] font-mono text-[var(--color-dim)] pt-1">Diharapkan</label
+					class="fe-label">Diharapkan</label
 				>
 				<textarea
 					id="fm-{ci}-{ti}-exp"
@@ -415,7 +415,7 @@
 					<div class="grid grid-cols-[110px_1fr] gap-2 items-center">
 						<label
 							for="fm-{ci}-{ti}-method"
-							class="text-[11.5px] font-mono text-[var(--color-dim)]">Method</label
+							class="fe-label">Method</label
 						>
 						<select
 							id="fm-{ci}-{ti}-method"
@@ -431,7 +431,7 @@
 
 						<label
 							for="fm-{ci}-{ti}-url"
-							class="text-[11.5px] font-mono text-[var(--color-dim)]">URL</label
+							class="fe-label">URL</label
 						>
 						<input
 							id="fm-{ci}-{ti}-url"
@@ -500,7 +500,7 @@
 					<div class="grid grid-cols-[110px_1fr] gap-2 items-center">
 						<label
 							for="fm-{ci}-{ti}-exec"
-							class="text-[11.5px] font-mono text-[var(--color-dim)]">Executable</label
+							class="fe-label">Executable</label
 						>
 						<input
 							id="fm-{ci}-{ti}-exec"
@@ -513,7 +513,7 @@
 
 						<label
 							for="fm-{ci}-{ti}-cwd"
-							class="text-[11.5px] font-mono text-[var(--color-dim)]">CWD (opsional)</label
+							class="fe-label">CWD (opsional)</label
 						>
 						<input
 							id="fm-{ci}-{ti}-cwd"
