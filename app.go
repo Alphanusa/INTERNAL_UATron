@@ -103,10 +103,11 @@ type SessionState struct {
 }
 
 // LayoutPrefs mirrors prefs.Layout for the wire so the frontend can
-// hydrate split-pane fractions on mount.
+// hydrate split-pane fractions + drawer height on mount.
 type LayoutPrefs struct {
 	BuildLeftFrac float64 `json:"build_left_frac"`
 	RunLeftFrac   float64 `json:"run_left_frac"`
+	DrawerHeight  float64 `json:"drawer_height"`
 }
 
 // AppService binds Go methods callable from the frontend via Wails.
@@ -383,7 +384,11 @@ func (a *AppService) SessionState() *SessionState {
 // to defaults if the state file is missing or unreadable.
 func loadLayoutPrefs() LayoutPrefs {
 	l, _ := prefs.Load()
-	return LayoutPrefs{BuildLeftFrac: l.BuildLeftFrac, RunLeftFrac: l.RunLeftFrac}
+	return LayoutPrefs{
+		BuildLeftFrac: l.BuildLeftFrac,
+		RunLeftFrac:   l.RunLeftFrac,
+		DrawerHeight:  l.DrawerHeight,
+	}
 }
 
 // LayoutPrefs returns the persisted split-pane fractions.
@@ -391,12 +396,14 @@ func (a *AppService) LayoutPrefs() LayoutPrefs {
 	return loadLayoutPrefs()
 }
 
-// SaveLayoutPrefs persists new split-pane fractions. Fractions outside
-// [0.15, 0.85] are clamped by the prefs package.
+// SaveLayoutPrefs persists new split-pane fractions + drawer height.
+// Fractions outside [0.15, 0.85] and heights outside [60, 720] are
+// clamped by the prefs package.
 func (a *AppService) SaveLayoutPrefs(p LayoutPrefs) error {
 	return prefs.Save(prefs.Layout{
 		BuildLeftFrac: p.BuildLeftFrac,
 		RunLeftFrac:   p.RunLeftFrac,
+		DrawerHeight:  p.DrawerHeight,
 	})
 }
 

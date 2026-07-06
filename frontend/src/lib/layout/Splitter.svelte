@@ -1,11 +1,18 @@
 <script lang="ts">
-	// Vertical drag-handle for a horizontally split grid. Parent owns
-	// the fraction state; Splitter only emits deltas relative to its
-	// container's width. Pointer capture keeps the drag alive even if
-	// the cursor leaves the handle.
+	// Drag-handle for a two-pane split. Parent owns the size state;
+	// Splitter emits deltas relative to its container along the axis
+	// implied by orientation. Pointer capture keeps the drag alive
+	// even if the cursor leaves the handle.
+	//
+	// orientation='vertical' — 4px column between two side-by-side panes;
+	//   deltaPx is movementX, containerPx is container width.
+	// orientation='horizontal' — 4px row between two stacked panes;
+	//   deltaPx is movementY, containerPx is container height.
 	let {
+		orientation = 'vertical',
 		onDrag,
 	}: {
+		orientation?: 'vertical' | 'horizontal';
 		onDrag: (deltaPx: number, containerPx: number) => void;
 	} = $props();
 
@@ -21,7 +28,11 @@
 	function onPointerMove(ev: PointerEvent) {
 		if (!dragging || !container) return;
 		const rect = container.getBoundingClientRect();
-		onDrag(ev.movementX, rect.width);
+		if (orientation === 'vertical') {
+			onDrag(ev.movementX, rect.width);
+		} else {
+			onDrag(ev.movementY, rect.height);
+		}
 	}
 	function onPointerUp(ev: PointerEvent) {
 		dragging = false;
@@ -31,10 +42,11 @@
 </script>
 
 <div
-	class="splitter-v {dragging ? 'splitter-drag' : ''}"
+	class="{orientation === 'vertical' ? 'splitter-v' : 'splitter-h'}
+		{dragging ? 'splitter-drag' : ''}"
 	onpointerdown={onPointerDown}
 	onpointermove={onPointerMove}
 	onpointerup={onPointerUp}
 	role="separator"
-	aria-orientation="vertical"
+	aria-orientation={orientation}
 ></div>

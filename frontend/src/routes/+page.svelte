@@ -80,10 +80,12 @@
 	// Export dialog state (Step 14).
 	let showExportDialog = $state<boolean>(false);
 
-	// Split-pane fractions (Step 15). Hydrated from SessionState.layout
-	// on mount; persisted via debounced SaveLayoutPrefs on drag.
+	// Split-pane fractions + drawer height (Step 15/22). Hydrated from
+	// SessionState.layout on mount; persisted via debounced
+	// SaveLayoutPrefs on drag.
 	let buildLeftFrac = $state<number>(0.5);
 	let runLeftFrac = $state<number>(0.75);
+	let drawerHeight = $state<number>(220);
 	let layoutSaveTimer: number | null = null;
 
 	let unsubChanged: (() => void) | null = null;
@@ -218,6 +220,7 @@
 		if (!session?.layout) return;
 		buildLeftFrac = session.layout.build_left_frac || 0.5;
 		runLeftFrac = session.layout.run_left_frac || 0.75;
+		drawerHeight = session.layout.drawer_height || 220;
 		layoutHydrated = true;
 	});
 
@@ -236,6 +239,12 @@
 		runLeftFrac = clampFrac(runLeftFrac + deltaPx / containerPx);
 		schedulePersistLayout();
 	}
+	// Drag UP = negative deltaY = drawer grows. Clamp match backend.
+	function onDrawerResize(deltaPx: number, _containerPx: number) {
+		const next = drawerHeight - deltaPx;
+		drawerHeight = Math.min(720, Math.max(60, next));
+		schedulePersistLayout();
+	}
 	function schedulePersistLayout() {
 		if (layoutSaveTimer !== null) clearTimeout(layoutSaveTimer);
 		layoutSaveTimer = setTimeout(() => {
@@ -243,6 +252,7 @@
 			void AppService.SaveLayoutPrefs({
 				build_left_frac: buildLeftFrac,
 				run_left_frac: runLeftFrac,
+				drawer_height: drawerHeight,
 			}).catch((e) => console.warn('[UATron] SaveLayoutPrefs', e));
 		}, 400) as unknown as number;
 	}
@@ -394,7 +404,7 @@
 			dirty: false,
 			cached_in: 'project',
 			path: '',
-			layout: { build_left_frac: 0.5, run_left_frac: 0.75 },
+			layout: { build_left_frac: 0.5, run_left_frac: 0.75, drawer_height: 220 },
 		};
 	}
 
@@ -1065,10 +1075,14 @@
 		{/if}
 	</main>
 
-	<!-- Drawer -->
+	<!-- Drawer + resize handle. Splitter only when the drawer is open;
+	     when collapsed to 36px there's nothing to resize. -->
+	{#if drawerOpen}
+		<Splitter orientation="horizontal" onDrag={onDrawerResize} />
+	{/if}
 	<section
 		class="border-t border-[var(--color-border)] bg-[var(--color-surface-alt)] flex flex-col"
-		style="height: {drawerOpen ? '220px' : '36px'};"
+		style="height: {drawerOpen ? `${drawerHeight}px` : '36px'};"
 	>
 		<div class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 h-9 shrink-0">
 			<button

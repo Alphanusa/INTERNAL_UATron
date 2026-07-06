@@ -141,11 +141,14 @@
 	.mode-toggle-btn-active {
 		@apply rounded px-2 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
 	}
-	/* Splitter — vertical drag-handle placed between two grid columns.
-	   Renders as a 4px column; hovering / dragging tints with accent so
-	   the user sees the affordance. */
+	/* Splitter — drag-handle placed between two panes. Renders as a
+	   4px column (vertical) or row (horizontal); hovering / dragging
+	   tints with accent so the user sees the affordance. */
 	.splitter-v {
 		@apply w-1 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)];
+	}
+	.splitter-h {
+		@apply h-1 cursor-row-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)];
 	}
 	.splitter-drag {
 		@apply bg-[var(--color-accent)];

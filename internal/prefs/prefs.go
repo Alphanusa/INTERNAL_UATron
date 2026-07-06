@@ -19,18 +19,28 @@ const (
 	minFrac = 0.15
 	maxFrac = 0.85
 
+	minDrawerHeight     = 60
+	maxDrawerHeight     = 720
+	defaultDrawerHeight = 220
+
 	defaultBuildLeft = 0.5
 	defaultRunLeft   = 0.75
 )
 
-// Layout captures the two split-pane fractions the app persists.
+// Layout captures the split-pane fractions plus the bottom drawer
+// height the app persists.
 type Layout struct {
 	BuildLeftFrac float64 `json:"build_left_frac"`
 	RunLeftFrac   float64 `json:"run_left_frac"`
+	DrawerHeight  float64 `json:"drawer_height"` // px
 }
 
 func Default() Layout {
-	return Layout{BuildLeftFrac: defaultBuildLeft, RunLeftFrac: defaultRunLeft}
+	return Layout{
+		BuildLeftFrac: defaultBuildLeft,
+		RunLeftFrac:   defaultRunLeft,
+		DrawerHeight:  defaultDrawerHeight,
+	}
 }
 
 var (
@@ -107,6 +117,7 @@ func Save(l Layout) error {
 func clamp(l Layout) Layout {
 	l.BuildLeftFrac = clampFrac(l.BuildLeftFrac, defaultBuildLeft)
 	l.RunLeftFrac = clampFrac(l.RunLeftFrac, defaultRunLeft)
+	l.DrawerHeight = clampDrawer(l.DrawerHeight, defaultDrawerHeight)
 	return l
 }
 
@@ -119,6 +130,19 @@ func clampFrac(v, fallback float64) float64 {
 	}
 	if v > maxFrac {
 		return maxFrac
+	}
+	return v
+}
+
+func clampDrawer(v, fallback float64) float64 {
+	if v == 0 {
+		return fallback
+	}
+	if v < minDrawerHeight {
+		return minDrawerHeight
+	}
+	if v > maxDrawerHeight {
+		return maxDrawerHeight
 	}
 	return v
 }

@@ -183,6 +183,7 @@ export interface ExportResult {
 export interface LayoutPrefs {
 	build_left_frac: number;
 	run_left_frac: number;
+	drawer_height: number;
 }
 
 export interface SessionState {
