@@ -23,7 +23,7 @@
 	}}
 >
 	<div
-		class="w-[440px] max-w-full rounded-lg border border-[var(--color-border)] bg-white shadow-xl overflow-hidden"
+		class="w-[440px] max-w-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl overflow-hidden"
 	>
 		<header
 			class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-3"

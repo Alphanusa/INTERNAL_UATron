@@ -429,7 +429,7 @@
 			>
 			<select
 				id="fm-chain"
-				class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 				onchange={(e) => {
 					selectedCI = parseInt((e.currentTarget as HTMLSelectElement).value, 10);
 					selectedTI = 0;
@@ -461,7 +461,7 @@
 				<input
 					id="fm-chain-name"
 					type="text"
-					class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					value={String(chainCurrentValue('name', ''))}
 					oninput={(e) => chainSchedule('name', (e.currentTarget as HTMLInputElement).value)}
 				/>
@@ -477,7 +477,7 @@
 			>
 			<select
 				id="fm-test"
-				class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 				disabled={!testOptions.length}
 				onchange={(e) => {
 					selectedTI = parseInt((e.currentTarget as HTMLSelectElement).value, 10);
@@ -530,7 +530,7 @@
 				<input
 					id="fm-name"
 					type="text"
-					class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					value={String(currentValue('name', ''))}
 					oninput={(e) => schedule('name', (e.currentTarget as HTMLInputElement).value)}
 				/>
@@ -539,7 +539,7 @@
 				<input
 					id="fm-module"
 					type="text"
-					class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					value={String(currentValue('module', ''))}
 					oninput={(e) => schedule('module', (e.currentTarget as HTMLInputElement).value)}
 				/>
@@ -549,7 +549,7 @@
 				>
 				<textarea
 					id="fm-desc"
-					class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					rows="2"
 					value={String(currentValue('description', ''))}
 					oninput={(e) => schedule('description', (e.currentTarget as HTMLTextAreaElement).value)}
@@ -560,7 +560,7 @@
 				>
 				<textarea
 					id="fm-exp"
-					class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					rows="2"
 					value={String(currentValue('expected', ''))}
 					oninput={(e) => schedule('expected', (e.currentTarget as HTMLTextAreaElement).value)}
@@ -578,7 +578,7 @@
 						<div class="flex items-center gap-1">
 							<input
 								type="text"
-								class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 								value={_row}
 								oninput={(e) =>
 									setListItem(
@@ -606,7 +606,7 @@
 						<div class="flex items-center gap-1">
 							<input
 								type="text"
-								class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 								value={_row}
 								oninput={(e) =>
 									setListItem('steps', i, (e.currentTarget as HTMLInputElement).value)}
@@ -651,7 +651,7 @@
 					>
 					<select
 						id="fm-method"
-						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('http.method', 'GET'))}
 						onchange={(e) => schedule('http.method', (e.currentTarget as HTMLSelectElement).value)}
 					>
@@ -664,7 +664,7 @@
 					<input
 						id="fm-url"
 						type="text"
-						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('http.url', ''))}
 						oninput={(e) => schedule('http.url', (e.currentTarget as HTMLInputElement).value)}
 					/>
@@ -682,7 +682,7 @@
 								<input
 									type="text"
 									list="fm-hdr-names"
-									class="w-1/3 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+									class="w-1/3 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={k}
 									onchange={(e) =>
 										renameHeader(k, (e.currentTarget as HTMLInputElement).value.trim())}
@@ -690,7 +690,7 @@
 								<input
 									type="text"
 									list="fm-hval-{k}"
-									class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+									class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={v}
 									oninput={(e) => setHeader(k, (e.currentTarget as HTMLInputElement).value)}
 								/>
@@ -714,7 +714,7 @@
 				<div>
 					<p class="pv-label">Body (JSON)</p>
 					<textarea
-						class="mt-1 w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="mt-1 w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						rows="6"
 						value={bodyAsJSON()}
 						oninput={(e) => commitBody((e.currentTarget as HTMLTextAreaElement).value)}
@@ -734,7 +734,7 @@
 					<input
 						id="fm-exec"
 						type="text"
-						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('command.exec', ''))}
 						oninput={(e) => schedule('command.exec', (e.currentTarget as HTMLInputElement).value)}
 					/>
@@ -745,7 +745,7 @@
 					<input
 						id="fm-cwd"
 						type="text"
-						class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						value={String(currentValue('command.cwd', ''))}
 						oninput={(e) => schedule('command.cwd', (e.currentTarget as HTMLInputElement).value)}
 					/>
@@ -762,7 +762,7 @@
 							<div class="flex items-center gap-1">
 								<input
 									type="text"
-									class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+									class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={arg}
 									oninput={(e) => setArg(i, (e.currentTarget as HTMLInputElement).value)}
 								/>
@@ -784,14 +784,14 @@
 								<input
 									type="text"
 									list="fm-env-names"
-									class="w-1/3 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+									class="w-1/3 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={k}
 									onchange={(e) =>
 										renameEnvKey(k, (e.currentTarget as HTMLInputElement).value.trim())}
 								/>
 								<input
 									type="text"
-									class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+									class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 									value={v}
 									oninput={(e) => setEnvVal(k, (e.currentTarget as HTMLInputElement).value)}
 								/>
@@ -809,7 +809,7 @@
 				<div>
 					<p class="pv-label">Stdin</p>
 					<textarea
-						class="mt-1 w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="mt-1 w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						rows="3"
 						value={String(currentValue('command.stdin', ''))}
 						oninput={(e) => schedule('command.stdin', (e.currentTarget as HTMLTextAreaElement).value)}
@@ -829,12 +829,12 @@
 					<div class="grid grid-cols-[1fr_100px_1fr_auto] gap-1 items-center">
 						<input
 							type="text"
-							class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={row.name}
 							onchange={(e) => renameParam(row.name, (e.currentTarget as HTMLInputElement).value.trim())}
 						/>
 						<select
-							class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={row.type}
 							onchange={(e) =>
 								setParamField(row.name, 'type', (e.currentTarget as HTMLSelectElement).value)}
@@ -846,7 +846,7 @@
 						<input
 							type="text"
 							placeholder="default"
-							class="rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={row.default}
 							oninput={(e) =>
 								setParamField(row.name, 'default', (e.currentTarget as HTMLInputElement).value)}
@@ -862,7 +862,7 @@
 			<div>
 				<p class="pv-label">Pre script</p>
 				<textarea
-					class="mt-1 w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="mt-1 w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					rows="3"
 					value={String(currentValue('pre_script', ''))}
 					oninput={(e) => schedule('pre_script', (e.currentTarget as HTMLTextAreaElement).value)}
@@ -871,7 +871,7 @@
 			<div>
 				<p class="pv-label">Post script</p>
 				<textarea
-					class="mt-1 w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="mt-1 w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					rows="3"
 					value={String(currentValue('post_script', ''))}
 					oninput={(e) => schedule('post_script', (e.currentTarget as HTMLTextAreaElement).value)}

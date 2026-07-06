@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Input } from '$lib/bindings/github.com/alphanusa/uatron';
+	import { needsInput } from './envDrift';
 
 	// Typed form for one environment's global values. Debounced save
 	// (300ms) hits SetEnvGlobal via the parent callback. Sensitive
@@ -90,6 +91,14 @@
 					{#if sens}
 						<span class="pill-idle">sensitive</span>
 					{/if}
+					{#if needsInput(in_, currentValue(name))}
+						<span
+							class="rounded bg-[var(--color-fail-bg)] text-[var(--color-fail)] text-[10px] font-mono px-1.5 py-0.5"
+							title="Belum diisi — dibutuhkan untuk run"
+						>
+							belum diisi
+						</span>
+					{/if}
 					{#if in_.description}
 						<span class="text-[10.5px] text-[var(--color-faint)]">{in_.description}</span>
 					{/if}
@@ -106,7 +115,7 @@
 					{:else if in_.type === 'select'}
 						<select
 							id="eg-{name}"
-							class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={String(currentValue(name) ?? '')}
 							onchange={(e) =>
 								schedule(name, (e.currentTarget as HTMLSelectElement).value)}
@@ -119,7 +128,7 @@
 						<input
 							id="eg-{name}"
 							type="number"
-							class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={Number(currentValue(name) ?? 0)}
 							oninput={(e) => {
 								const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
@@ -130,7 +139,7 @@
 						<input
 							id="eg-{name}"
 							type={inputType(in_.type, reveal)}
-							class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 							value={String(currentValue(name) ?? '')}
 							oninput={(e) =>
 								schedule(name, (e.currentTarget as HTMLInputElement).value)}

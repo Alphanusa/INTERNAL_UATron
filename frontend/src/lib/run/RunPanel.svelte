@@ -83,7 +83,7 @@
 {:else}
 	<div class="p-4 space-y-4">
 		<div
-			class="rounded-md border border-[var(--color-border)] bg-white p-3 space-y-2"
+			class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-3 space-y-2"
 		>
 			<div class="flex items-center gap-3 flex-wrap">
 				<p class="pv-eyebrow">Progress</p>

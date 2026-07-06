@@ -25,4 +25,5 @@ export type {
 	RecentFile,
 	SnippetView,
 	ExportResult,
+	LayoutPrefs,
 } from "./appservice.js";

@@ -6,6 +6,14 @@ import { tags as t } from '@lezer/highlight';
 // the app (see routes/layout.css). Swapping the theme block there
 // (Step 15 dark mode) is all that's needed to reskin the editor — no
 // edits to this file.
+//
+// isDark reads the light/dark hint at module-init from a data-theme
+// attribute on <html>. A live toggle would need to re-instantiate the
+// theme extension — out of scope for this turn.
+const isDark =
+	typeof document !== 'undefined' &&
+	document.documentElement.dataset.theme === 'dark';
+
 export const uatronYamlTheme = EditorView.theme(
 	{
 		'&': {
@@ -47,7 +55,7 @@ export const uatronYamlTheme = EditorView.theme(
 			padding: '0 2px',
 		},
 	},
-	{ dark: false },
+	{ dark: isDark },
 );
 
 // Key / string / number / comment coloring so those four categories

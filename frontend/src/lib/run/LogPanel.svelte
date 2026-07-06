@@ -24,6 +24,13 @@
 		if (k === 'error') return 'text-[var(--color-fail)]';
 		return 'text-[var(--color-ink)]';
 	}
+	// Subtle background tint so error/warn lines pop in a busy stream
+	// without turning the log into a wall of color.
+	function kindBg(k: string): string {
+		if (k === 'error') return 'bg-[var(--color-fail-bg)]';
+		if (k === 'warn') return 'bg-[var(--color-run-bg)]';
+		return '';
+	}
 
 	// Auto-scroll to bottom on new lines when the user hasn't manually
 	// scrolled up.
@@ -53,7 +60,7 @@
 		<p class="text-[var(--color-faint)]">Log kosong.</p>
 	{:else}
 		{#each lines as ln, i (i)}
-			<div class="whitespace-pre-wrap {kindClass(ln.kind)}">
+			<div class="whitespace-pre-wrap px-1 rounded-sm {kindClass(ln.kind)} {kindBg(ln.kind)}">
 				<span class="text-[var(--color-faint)]">[{fmtTS(ln.ts)}]</span>
 				<span class="text-[var(--color-dim)]"
 					>C{ln.chain_index + 1}·T{ln.test_index + 1}</span

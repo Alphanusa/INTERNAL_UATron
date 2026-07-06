@@ -49,7 +49,7 @@
 		@apply mt-2 flex flex-wrap items-center gap-1.5 text-[11px] font-mono text-[var(--color-dim)];
 	}
 	.pv-chip {
-		@apply rounded-full border border-[var(--color-border)] bg-white px-2 py-0.5 text-[10.5px];
+		@apply rounded-full border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-0.5 text-[10.5px];
 	}
 	.pv-sn {
 		@apply text-[10.5px] font-mono font-semibold uppercase tracking-[0.14em] text-[var(--color-faint)];
@@ -61,7 +61,7 @@
 		@apply h-px flex-1 bg-[var(--color-border)] border-0;
 	}
 	.pv-card {
-		@apply rounded-md border border-[var(--color-border)] border-l-[3px] bg-white p-3.5 transition-colors;
+		@apply rounded-md border border-[var(--color-border)] border-l-[3px] bg-[var(--color-surface)] p-3.5 transition-colors;
 	}
 	.pv-card:hover {
 		border-left-color: var(--color-accent);
@@ -112,7 +112,7 @@
 		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-idle-bg)] text-[var(--color-idle)] border border-transparent;
 	}
 	.chip-idle {
-		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-white text-[var(--color-faint)] border border-[var(--color-border)];
+		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-surface)] text-[var(--color-faint)] border border-[var(--color-border)];
 	}
 	.chip-run {
 		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-run-bg)] text-[var(--color-run)] border border-transparent;
@@ -133,7 +133,7 @@
 		@apply h-1.5 rounded-sm bg-[var(--color-border)];
 	}
 	.mode-toggle {
-		@apply inline-flex rounded-md border border-[var(--color-border)] bg-white p-0.5 text-[11.5px] font-mono;
+		@apply inline-flex rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-[11.5px] font-mono;
 	}
 	.mode-toggle-btn {
 		@apply rounded px-2 py-0.5 uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)];
@@ -141,4 +141,21 @@
 	.mode-toggle-btn-active {
 		@apply rounded px-2 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
 	}
+	/* Splitter — vertical drag-handle placed between two grid columns.
+	   Renders as a 4px column; hovering / dragging tints with accent so
+	   the user sees the affordance. */
+	.splitter-v {
+		@apply w-1 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)];
+	}
+	.splitter-drag {
+		@apply bg-[var(--color-accent)];
+	}
+}
+
+/* Dark-mode placeholder — plan §11/§15. Actual palette swap belongs to
+   a future turn; this stub keeps the selector wired so token-driven
+   components (yamlTheme, Preview, Run panel) flip cleanly when values
+   land. Same key set as light so nothing goes undefined mid-swap. */
+[data-theme="dark"] {
+	/* --color-accent, --color-ink, --color-surface, etc. — TODO */
 }

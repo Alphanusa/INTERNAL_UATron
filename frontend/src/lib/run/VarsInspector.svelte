@@ -89,7 +89,7 @@
 		<div class="flex items-center gap-2 mb-1">
 			<p class="pv-label">Chain vars</p>
 			<select
-				class="text-[11px] font-mono rounded border border-[var(--color-border)] bg-white px-1 py-0.5"
+				class="text-[11px] font-mono rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-0.5"
 				bind:value={selectedChain}
 			>
 				{#each chainOptions as opt (opt.i)}

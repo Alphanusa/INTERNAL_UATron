@@ -24,6 +24,7 @@
 	import FormEditor from '$lib/editor/FormEditor.svelte';
 	import SnippetPalette from '$lib/snippet/SnippetPalette.svelte';
 	import ExportDialog from '$lib/export/ExportDialog.svelte';
+	import Splitter from '$lib/layout/Splitter.svelte';
 	import type { ParseError, SnippetView } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
@@ -78,6 +79,12 @@
 
 	// Export dialog state (Step 14).
 	let showExportDialog = $state<boolean>(false);
+
+	// Split-pane fractions (Step 15). Hydrated from SessionState.layout
+	// on mount; persisted via debounced SaveLayoutPrefs on drag.
+	let buildLeftFrac = $state<number>(0.5);
+	let runLeftFrac = $state<number>(0.75);
+	let layoutSaveTimer: number | null = null;
 
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
@@ -201,6 +208,44 @@
 		if (result?.error) activeTab = 'error';
 		else if (activeTab === 'error') activeTab = 'lint';
 	});
+
+	// Hydrate layout fractions from session on first arrival. The
+	// conditional guards against every SessionState refresh re-stomping
+	// the user's mid-drag fraction.
+	let layoutHydrated = false;
+	$effect(() => {
+		if (layoutHydrated) return;
+		if (!session?.layout) return;
+		buildLeftFrac = session.layout.build_left_frac || 0.5;
+		runLeftFrac = session.layout.run_left_frac || 0.75;
+		layoutHydrated = true;
+	});
+
+	function clampFrac(v: number): number {
+		if (v < 0.15) return 0.15;
+		if (v > 0.85) return 0.85;
+		return v;
+	}
+	function onBuildResize(deltaPx: number, containerPx: number) {
+		if (containerPx <= 0) return;
+		buildLeftFrac = clampFrac(buildLeftFrac + deltaPx / containerPx);
+		schedulePersistLayout();
+	}
+	function onRunResize(deltaPx: number, containerPx: number) {
+		if (containerPx <= 0) return;
+		runLeftFrac = clampFrac(runLeftFrac + deltaPx / containerPx);
+		schedulePersistLayout();
+	}
+	function schedulePersistLayout() {
+		if (layoutSaveTimer !== null) clearTimeout(layoutSaveTimer);
+		layoutSaveTimer = setTimeout(() => {
+			layoutSaveTimer = null;
+			void AppService.SaveLayoutPrefs({
+				build_left_frac: buildLeftFrac,
+				run_left_frac: runLeftFrac,
+			}).catch((e) => console.warn('[UATron] SaveLayoutPrefs', e));
+		}, 400) as unknown as number;
+	}
 
 	const lintCount = $derived(result?.lint?.length ?? 0);
 	const hasError = $derived(!!result?.error);
@@ -349,6 +394,7 @@
 			dirty: false,
 			cached_in: 'project',
 			path: '',
+			layout: { build_left_frac: 0.5, run_left_frac: 0.75 },
 		};
 	}
 
@@ -792,6 +838,7 @@
 			<EnvSelector
 				envs={session?.envs ?? []}
 				activeId={session?.env_id ?? ''}
+				decl={session?.global_decl ?? {}}
 				onActivate={activateEnv}
 				onManage={() => (showEnvManager = true)}
 			/>
@@ -861,7 +908,7 @@
 			id="uat-path"
 			type="text"
 			bind:value={path}
-			class="flex-1 rounded-md border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+			class="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 			placeholder="docs/uat.yml"
 			onkeydown={(e) => {
 				if (e.key === 'Enter') load();
@@ -905,8 +952,11 @@
 				<Preview model={previewModel} />
 			</div>
 		{:else if mode === 'build'}
-			<div class="h-full grid grid-cols-2 min-h-0">
-				<div class="min-h-0 border-r border-[var(--color-border)] flex flex-col">
+			<div
+				class="h-full grid min-h-0"
+				style="grid-template-columns: {buildLeftFrac}fr 4px {1 - buildLeftFrac}fr;"
+			>
+				<div class="min-h-0 flex flex-col">
 					<div
 						class="flex items-center gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] shrink-0"
 					>
@@ -974,12 +1024,16 @@
 						</div>
 					{/if}
 				</div>
+				<Splitter onDrag={onBuildResize} />
 				<div class="min-h-0 overflow-auto">
 					<Preview model={previewModel} />
 				</div>
 			</div>
 		{:else}
-			<div class="h-full grid grid-cols-[1fr_300px]">
+			<div
+				class="h-full grid min-h-0"
+				style="grid-template-columns: {runLeftFrac}fr 4px {1 - runLeftFrac}fr;"
+			>
 				<div class="overflow-auto">
 					<RunPanel
 						model={previewModel}
@@ -998,6 +1052,7 @@
 						onSetChainParam={setChainParam}
 					/>
 				</div>
+				<Splitter onDrag={onRunResize} />
 				<VarsInspector
 					model={previewModel}
 					bind:selectedChain={inspectorChain}
@@ -1019,7 +1074,7 @@
 			<button
 				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
-					? 'bg-white text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'log';
@@ -1034,7 +1089,7 @@
 			<button
 				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
-					? 'bg-white text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'lint';
@@ -1052,7 +1107,7 @@
 			<button
 				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
 				'source'
-					? 'bg-white text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'source';
@@ -1101,7 +1156,7 @@
 							<ul class="space-y-1.5">
 								{#each result.lint as iss, i (i)}
 									<li
-										class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[12px]"
+										class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[12px]"
 									>
 										<div class="flex items-center gap-2">
 											<span
@@ -1134,7 +1189,7 @@
 					<div class="h-full overflow-auto p-3">
 						{#if result?.source}
 							<pre
-								class="rounded-md border border-[var(--color-border)] bg-white p-2.5 text-[11px] font-mono whitespace-pre-wrap">{result.source}</pre>
+								class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[11px] font-mono whitespace-pre-wrap">{result.source}</pre>
 						{:else}
 							<p class="text-[12px] text-[var(--color-faint)]">—</p>
 						{/if}

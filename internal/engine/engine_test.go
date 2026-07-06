@@ -434,3 +434,37 @@ func TestRunAll_ReturnsBothChains(t *testing.T) {
 		t.Fatalf("chains=%d", len(rep.Chains))
 	}
 }
+
+// ---------------------------------------------------------------------
+// Pre-script hard errors surface as ExecError
+
+func TestPreScript_SyntaxError_SetsExecError(t *testing.T) {
+	cfg := &model.Config{
+		Version: "1",
+		Name:    "pre err",
+		Chains: []model.Chain{{
+			Name: "c",
+			Tests: []model.Test{{
+				ID: "TC-BAD", Name: "bad pre", Mode: "command",
+				Command: &model.CommandSpec{Exec: "/bin/echo"},
+				// invalid JS — parse error surfaces as pre.Err (non-Threw)
+				PreScript: `vars.x =`,
+			}},
+		}},
+	}
+	e := New(cfg, Options{EnvName: "test"})
+	rep := e.RunTest(context.Background(), 0, 0)
+	if rep.ExecError == nil {
+		t.Fatal("expected ExecError for pre_script syntax error, got nil")
+	}
+	if rep.ExecError.Stage != "pre_script" {
+		t.Errorf("stage: got %q, want pre_script", rep.ExecError.Stage)
+	}
+	if rep.ExecError.Reason == "" {
+		t.Error("empty reason")
+	}
+	// Execution must NOT have happened.
+	if rep.Command != nil {
+		t.Errorf("Command result set despite pre_script error")
+	}
+}

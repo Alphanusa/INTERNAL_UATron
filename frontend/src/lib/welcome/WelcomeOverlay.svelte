@@ -64,7 +64,7 @@
 
 		<div class="grid grid-cols-2 gap-4">
 			<section
-				class="rounded-md border border-[var(--color-border)] bg-white p-4 space-y-3"
+				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-3"
 			>
 				<p
 					class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
@@ -77,7 +77,7 @@
 				<input
 					type="text"
 					placeholder="mis. /home/tester/proj/uat.yml"
-					class="w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					bind:value={newPath}
 					onkeydown={(e) => {
 						if (e.key === 'Enter') submitNew();
@@ -87,7 +87,7 @@
 			</section>
 
 			<section
-				class="rounded-md border border-[var(--color-border)] bg-white p-4 space-y-3"
+				class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-4 space-y-3"
 			>
 				<p
 					class="text-[10.5px] font-mono uppercase tracking-[0.12em] text-[var(--color-dim)]"
@@ -100,7 +100,7 @@
 				<input
 					type="text"
 					placeholder="mis. docs/uat.yml"
-					class="w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+					class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 					bind:value={openPath}
 					onkeydown={(e) => {
 						if (e.key === 'Enter') submitOpen();
@@ -126,7 +126,7 @@
 				<ul class="space-y-1">
 					{#each recent as r (r.path)}
 						<li
-							class="flex items-center gap-2 rounded border border-[var(--color-border)] bg-white px-2.5 py-1.5 text-[12.5px]"
+							class="flex items-center gap-2 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12.5px]"
 						>
 							<button
 								class="flex-1 text-left truncate hover:text-[var(--color-accent)]"

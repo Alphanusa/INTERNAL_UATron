@@ -36,7 +36,7 @@
 	}}
 >
 	<div
-		class="w-[540px] max-w-full h-[480px] max-h-full rounded-lg border border-[var(--color-border)] bg-white shadow-xl flex flex-col overflow-hidden"
+		class="w-[540px] max-w-full h-[480px] max-h-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl flex flex-col overflow-hidden"
 	>
 		<header
 			class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-3 shrink-0"
@@ -57,7 +57,7 @@
 			{:else}
 				{#each snippets as s (s.id)}
 					<div
-						class="rounded-md border border-[var(--color-border)] bg-white p-2.5 space-y-1"
+						class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 space-y-1"
 					>
 						<div class="flex items-center gap-2">
 							<span class="text-[13px] font-semibold">{s.name}</span>

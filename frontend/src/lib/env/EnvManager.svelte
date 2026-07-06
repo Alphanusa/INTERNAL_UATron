@@ -1,6 +1,7 @@
 <script lang="ts">
 	import type { EnvView, Input } from '$lib/bindings/github.com/alphanusa/uatron';
 	import EnvGlobalForm from './EnvGlobalForm.svelte';
+	import { envDriftCount } from './envDrift';
 
 	// Modal for managing environments. Parent supplies the list and
 	// active id; every mutation goes through a callback so the parent
@@ -97,7 +98,7 @@
 	}}
 >
 	<div
-		class="w-[720px] max-w-full h-[520px] max-h-full rounded-lg border border-[var(--color-border)] bg-white shadow-xl flex flex-col overflow-hidden"
+		class="w-[720px] max-w-full h-[520px] max-h-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl flex flex-col overflow-hidden"
 	>
 		<header class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-3 shrink-0">
 			<span class="pv-eyebrow">Environments</span>
@@ -113,11 +114,12 @@
 				class="border-r border-[var(--color-border)] bg-[var(--color-surface-alt)] p-2 overflow-auto space-y-1"
 			>
 				{#each envs as e (e.id)}
+					{@const d = envDriftCount(decl ?? {}, e)}
 					<button
 						class="flex w-full items-center gap-2 rounded px-2 py-1 text-left text-[12.5px] font-mono {e.id ===
 						selectedId
-							? 'bg-white border border-[var(--color-border)]'
-							: 'hover:bg-white'}"
+							? 'bg-[var(--color-surface)] border border-[var(--color-border)]'
+							: 'hover:bg-[var(--color-surface)]'}"
 						onclick={() => (selectedId = e.id)}
 					>
 						<span
@@ -127,6 +129,12 @@
 							title={e.id === activeId ? 'Aktif' : ''}
 						></span>
 						<span class="truncate">{e.name}</span>
+						{#if d > 0}
+							<span
+								class="ml-auto h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"
+								title="{d} global belum diisi"
+							></span>
+						{/if}
 					</button>
 				{/each}
 				<div class="border-t border-[var(--color-border)] pt-2 mt-2 space-y-1">
@@ -134,7 +142,7 @@
 						type="text"
 						placeholder="Nama env baru"
 						bind:value={newName}
-						class="w-full rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 						onkeydown={(e) => {
 							if (e.key === 'Enter') void submitCreate();
 						}}
@@ -161,7 +169,7 @@
 							<input
 								id="rename-input"
 								type="text"
-								class="flex-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 								bind:value={renameDraft}
 								onblur={submitRename}
 								onkeydown={(e) => {

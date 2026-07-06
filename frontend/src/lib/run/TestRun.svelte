@@ -33,9 +33,34 @@
 		return 'pill-idle';
 	});
 
+	// Consolidated error surface — covers exec_error (network / timeout
+	// / command not found / pre_script hard error) AND thrown scripts.
+	// Verdict stays manual (plan §7); banner is info, not auto-Failed.
+	const testErr = $derived.by(() => {
+		if (report?.exec_error) {
+			return {
+				stage: report.exec_error.stage,
+				reason: report.exec_error.reason,
+			};
+		}
+		if (report?.pre_script?.threw) {
+			return {
+				stage: 'pre_script threw',
+				reason: report.pre_script.err ?? '',
+			};
+		}
+		if (report?.post_script?.threw) {
+			return {
+				stage: 'post_script threw',
+				reason: report.post_script.err ?? '',
+			};
+		}
+		return null;
+	});
+
 	const statusChip = $derived.by(() => {
 		if (running) return { cls: 'chip-run', text: 'running' };
-		if (report?.exec_error) return { cls: 'chip-fail', text: 'exec-error' };
+		if (testErr) return { cls: 'chip-fail', text: testErr.stage };
 		if (report?.http || report?.command) return { cls: 'chip-idle', text: 'done' };
 		return { cls: 'chip-idle', text: 'idle' };
 	});
@@ -115,14 +140,17 @@
 				<div class="mt-2 space-y-2">
 					{#if !report}
 						<p class="text-[12px] text-[var(--color-faint)]">Belum di-run.</p>
-					{:else if report.exec_error}
+					{:else if testErr}
 						<div
 							class="rounded-md border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2.5"
 						>
 							<p class="text-[12px] font-mono text-[var(--color-fail)]">
-								Exec error · {report.exec_error.stage}
+								Exec error · {testErr.stage}
 							</p>
-							<p class="mt-1 text-[12px]">{report.exec_error.reason}</p>
+							<p class="mt-1 text-[12px]">{testErr.reason}</p>
+							<p class="mt-1 text-[11px] text-[var(--color-dim)] italic">
+								Verdict tetap manual — kasih Pass / Failed / Skip di bawah.
+							</p>
 						</div>
 					{:else if report.http}
 						<div class="text-[11.5px] font-mono text-[var(--color-dim)]">
@@ -133,7 +161,7 @@
 							<button
 								class="rounded px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider {bodyTab ===
 								'json'
-									? 'bg-white border border-[var(--color-border)]'
+									? 'bg-[var(--color-surface)] border border-[var(--color-border)]'
 									: 'text-[var(--color-dim)]'}"
 								onclick={() => (bodyTab = 'json')}
 								disabled={report.http.json == null}>JSON</button
@@ -141,27 +169,27 @@
 							<button
 								class="rounded px-2 py-0.5 text-[11px] font-mono uppercase tracking-wider {bodyTab ===
 								'raw'
-									? 'bg-white border border-[var(--color-border)]'
+									? 'bg-[var(--color-surface)] border border-[var(--color-border)]'
 									: 'text-[var(--color-dim)]'}"
 								onclick={() => (bodyTab = 'raw')}>Body</button
 							>
 						</div>
 						{#if bodyTab === 'json' && report.http.json != null}
 							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(
+								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(
 									report.http.json,
 									null,
 									2,
 								)}</pre>
 						{:else}
 							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
+								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
 									.http.body || '(empty)'}</pre>
 						{/if}
 						<details class="text-[11.5px]">
 							<summary class="cursor-pointer text-[var(--color-dim)]">Headers</summary>
 							<pre
-								class="mt-1 max-h-40 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 font-mono whitespace-pre-wrap">{fmtHeaders(
+								class="mt-1 max-h-40 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono whitespace-pre-wrap">{fmtHeaders(
 									report.http.headers,
 								)}</pre>
 						</details>
@@ -173,7 +201,7 @@
 							<div>
 								<p class="pv-label">stdout</p>
 								<pre
-									class="max-h-48 overflow-auto rounded border border-[var(--color-border)] bg-white p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
+									class="max-h-48 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
 										.command.stdout}</pre>
 							</div>
 						{/if}
@@ -217,7 +245,7 @@
 				bind:value={noteDraft}
 				oninput={scheduleNote}
 				placeholder="Catatan (opsional)"
-				class="w-full mt-1 rounded border border-[var(--color-border)] bg-white px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				class="w-full mt-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
 				rows="2"
 			></textarea>
 		{/if}

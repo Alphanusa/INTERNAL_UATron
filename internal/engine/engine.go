@@ -293,7 +293,10 @@ func (e *Engine) runOneTest(ctx context.Context, ci, ti int) *TestReport {
 			e.emit(ci, ti, "error", "error", "pre_script: "+pre.Err.Error())
 		}
 		if pre.Err != nil && !pre.Threw {
-			// Timeout / parse / cancel — hard error, skip execution.
+			// Timeout / parse / cancel — hard error, skip execution. Set
+			// ExecError so the Run UI shows a banner instead of silently
+			// leaving the tester without a signal (only log lines).
+			report.ExecError = &exec.RunError{Stage: "pre_script", Reason: pre.Err.Error()}
 			e.storeVars(ci, vars)
 			report.VarsAfter = cloneMap(vars)
 			return report

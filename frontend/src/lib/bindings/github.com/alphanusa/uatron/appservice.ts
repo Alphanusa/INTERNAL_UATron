@@ -180,6 +180,11 @@ export interface ExportResult {
 	content: string;
 }
 
+export interface LayoutPrefs {
+	build_left_frac: number;
+	run_left_frac: number;
+}
+
 export interface SessionState {
 	chain_params: Record<number, Record<string, unknown>>;
 	verdicts: Record<number, Record<number, Verdict>>;
@@ -193,6 +198,7 @@ export interface SessionState {
 	dirty: boolean;
 	cached_in: "project" | "userdata";
 	path: string;
+	layout: LayoutPrefs;
 }
 
 export interface LogEvent {
@@ -392,4 +398,8 @@ export function RecentFiles(): $CancellablePromise<RecentFile[]> {
 
 export function ForgetRecent(path: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.ForgetRecent", path);
+}
+
+export function SaveLayoutPrefs(p: LayoutPrefs): $CancellablePromise<void> {
+	return $Call.ByName("main.AppService.SaveLayoutPrefs", p);
 }

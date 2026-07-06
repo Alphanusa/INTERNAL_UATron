@@ -18,6 +18,7 @@ import (
 	"github.com/alphanusa/uatron/internal/environment"
 	"github.com/alphanusa/uatron/internal/export"
 	"github.com/alphanusa/uatron/internal/model"
+	"github.com/alphanusa/uatron/internal/prefs"
 	"github.com/alphanusa/uatron/internal/recent"
 	"github.com/alphanusa/uatron/internal/snippet"
 	"github.com/alphanusa/uatron/internal/watcher"
@@ -98,6 +99,14 @@ type SessionState struct {
 	Dirty       bool                            `json:"dirty"`
 	CachedIn    environment.CacheLocation       `json:"cached_in"`
 	Path        string                          `json:"path"`
+	Layout      LayoutPrefs                     `json:"layout"`
+}
+
+// LayoutPrefs mirrors prefs.Layout for the wire so the frontend can
+// hydrate split-pane fractions on mount.
+type LayoutPrefs struct {
+	BuildLeftFrac float64 `json:"build_left_frac"`
+	RunLeftFrac   float64 `json:"run_left_frac"`
 }
 
 // AppService binds Go methods callable from the frontend via Wails.
@@ -366,7 +375,29 @@ func (a *AppService) SessionState() *SessionState {
 			state.Global = cloneAnyMap(act.Global)
 		}
 	}
+	state.Layout = loadLayoutPrefs()
 	return state
+}
+
+// loadLayoutPrefs reads the persisted layout, silently falling back
+// to defaults if the state file is missing or unreadable.
+func loadLayoutPrefs() LayoutPrefs {
+	l, _ := prefs.Load()
+	return LayoutPrefs{BuildLeftFrac: l.BuildLeftFrac, RunLeftFrac: l.RunLeftFrac}
+}
+
+// LayoutPrefs returns the persisted split-pane fractions.
+func (a *AppService) LayoutPrefs() LayoutPrefs {
+	return loadLayoutPrefs()
+}
+
+// SaveLayoutPrefs persists new split-pane fractions. Fractions outside
+// [0.15, 0.85] are clamped by the prefs package.
+func (a *AppService) SaveLayoutPrefs(p LayoutPrefs) error {
+	return prefs.Save(prefs.Layout{
+		BuildLeftFrac: p.BuildLeftFrac,
+		RunLeftFrac:   p.RunLeftFrac,
+	})
 }
 
 // --- Environment methods ---------------------------------------------------
