@@ -40,6 +40,17 @@
 		if (!name) return;
 		await onAddChain(name.trim());
 	}
+
+	// Collapse All / Expand All broadcast — child blocks (Chain +
+	// Test) $effect on these nonces. Bump per click.
+	let collapseNonce = $state<number>(0);
+	let expandNonce = $state<number>(0);
+	function collapseAll() {
+		collapseNonce += 1;
+	}
+	function expandAll() {
+		expandNonce += 1;
+	}
 </script>
 
 {#if !model || !model.chains.length}
@@ -66,9 +77,16 @@
 					)} test
 				</p>
 			</div>
-			<button class="btn-run" onclick={handleAddChain} title="Tambah chain baru"
-				>+ Chain</button
-			>
+			<div class="flex items-center gap-1">
+				<button class="btn-mini" onclick={collapseAll} title="Tutup semua"
+					>⏶ Collapse all</button
+				>
+				<button class="btn-mini" onclick={expandAll} title="Buka semua">⏷ Expand all</button
+				>
+				<button class="btn-run ml-2" onclick={handleAddChain} title="Tambah chain baru"
+					>+ Chain</button
+				>
+			</div>
 		</div>
 
 		{#each model.chains as chain, ci (ci)}
@@ -76,6 +94,8 @@
 				{chain}
 				{ci}
 				canDelete={model.chains.length > 1}
+				{collapseNonce}
+				{expandNonce}
 				{onChainPatch}
 				{onDeleteChain}
 				{onAddTest}

@@ -78,8 +78,10 @@
 	let parseTimer: number | null = null;
 	let saveTimer: number | null = null;
 
-	// Sub-toggle Form/Code di pane kiri mode Build.
-	let subMode = $state<'form' | 'code'>('code');
+	// Sub-toggle Form/Code di pane kiri mode Build. Form dulu — user
+	// buka Build biasanya untuk edit skenario, bukan langsung yaml
+	// raw. Code editor tetap satu klik.
+	let subMode = $state<'form' | 'code'>('form');
 
 	// Snippet palette state (Step 13).
 	let snippets = $state<SnippetView[]>([]);
@@ -1129,7 +1131,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
-					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'log';
@@ -1144,7 +1146,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
-					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'lint';

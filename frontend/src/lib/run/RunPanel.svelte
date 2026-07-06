@@ -54,6 +54,18 @@
 		return out;
 	});
 
+	// Collapse All / Expand All broadcast. Bump-per-click nonce; each
+	// ChainRun + TestRun $effect watches these and updates its own
+	// collapsed state.
+	let collapseNonce = $state<number>(0);
+	let expandNonce = $state<number>(0);
+	function collapseAll() {
+		collapseNonce += 1;
+	}
+	function expandAll() {
+		expandNonce += 1;
+	}
+
 	const stats = $derived.by(() => {
 		let pass = 0,
 			failed = 0,
@@ -90,9 +102,15 @@
 				<span class="text-[11.5px] font-mono text-[var(--color-dim)]">
 					{stats.judged}/{stats.total} dinilai · {stats.pass} pass · {stats.failed} failed · {stats.skip} skip
 				</span>
-				<div class="ml-auto flex items-center gap-2">
+				<div class="ml-auto flex items-center gap-1">
+					<button class="btn-mini" onclick={collapseAll} title="Tutup semua"
+						>⏶ Collapse all</button
+					>
+					<button class="btn-mini" onclick={expandAll} title="Buka semua"
+						>⏷ Expand all</button
+					>
 					<button
-						class="btn-run"
+						class="btn-run ml-2"
 						onclick={onRunAll}
 						disabled={runningChainIdx !== null}>▶ Run all</button
 					>
@@ -114,6 +132,8 @@
 				verdicts={verdicts[ci] ?? {}}
 				chainParams={chainParams[ci] ?? {}}
 				runningTestIdx={runningChainIdx === ci ? runningTestIdx : null}
+				{collapseNonce}
+				{expandNonce}
 				onRunChain={() => onRunChain(ci)}
 				onResetChain={() => onResetChain(ci)}
 				onRunTest={(ti) => onRunTest(ci, ti)}

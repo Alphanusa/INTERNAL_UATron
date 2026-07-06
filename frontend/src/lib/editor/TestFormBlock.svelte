@@ -15,6 +15,8 @@
 		test,
 		ci,
 		ti,
+		collapseNonce = 0,
+		expandNonce = 0,
 		onPatch,
 		onModeSwitch,
 		onDelete,
@@ -23,6 +25,10 @@
 		test: Test;
 		ci: number;
 		ti: number;
+		// Nonces bumped by FormEditor's Collapse All / Expand All buttons.
+		// $effect below watches them so a click closes / opens every test.
+		collapseNonce?: number;
+		expandNonce?: number;
 		onPatch: (ci: number, ti: number, subPath: string, value: unknown) => Promise<void>;
 		onModeSwitch: (ci: number, ti: number, newMode: string) => Promise<void>;
 		onDelete: (ci: number, ti: number) => Promise<void>;
@@ -32,6 +38,14 @@
 	let timers = $state<Record<string, number>>({});
 	let dirty = $state<Record<string, unknown>>({});
 	let collapsed = $state<boolean>(false);
+
+	// Broadcast collapse / expand from the FormEditor toolbar.
+	$effect(() => {
+		if (collapseNonce > 0) collapsed = true;
+	});
+	$effect(() => {
+		if (expandNonce > 0) collapsed = false;
+	});
 
 	function currentValue(subPath: string, fallback: unknown): unknown {
 		if (subPath in dirty) return dirty[subPath];

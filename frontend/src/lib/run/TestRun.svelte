@@ -10,6 +10,8 @@
 		report,
 		verdict,
 		running,
+		collapseNonce = 0,
+		expandNonce = 0,
 		onRun,
 		onRunFrom,
 		onVerdict,
@@ -19,14 +21,27 @@
 		report: TestReport | null;
 		verdict: Verdict | null;
 		running: boolean;
+		// Bumped by the RunPanel's Collapse All / Expand All buttons.
+		collapseNonce?: number;
+		expandNonce?: number;
 		onRun: () => void;
 		onRunFrom: () => void;
 		onVerdict: (value: string, note: string) => void;
 	} = $props();
 
-	// Expand by default once a report arrives — so the tester sees
-	// output the moment a run finishes without another click. Also
-	// auto-collapse on reset (no report → collapsed).
+	// Whole-card collapse — hides description, expected, hasil aktual,
+	// verdict textarea. Header (id/name/mode/status/verdict chip/run
+	// buttons) stays visible so the tester can still act on the row.
+	let collapsed = $state<boolean>(false);
+	$effect(() => {
+		if (collapseNonce > 0) collapsed = true;
+	});
+	$effect(() => {
+		if (expandNonce > 0) collapsed = false;
+	});
+
+	// Result pane inside the body — expanded by default once a report
+	// arrives so the tester sees output the moment a run finishes.
 	let expanded = $state<boolean>(true);
 	let bodyTab = $state<'json' | 'raw'>('json');
 
@@ -100,11 +115,30 @@
 
 <article class="pv-card">
 	<header class="flex items-center gap-2 flex-wrap">
+		<button
+			class="btn-mini"
+			onclick={() => (collapsed = !collapsed)}
+			title={collapsed ? 'Buka detail' : 'Tutup detail'}
+			aria-label={collapsed ? 'Expand test' : 'Collapse test'}
+		>
+			{collapsed ? '▸' : '▾'}
+		</button>
 		<span class="font-mono text-[12px] font-semibold text-[var(--color-ink)]">{test.id}</span>
 		<span class={modePillClass}>{test.mode || '?'}</span>
 		<span class="text-[13px] font-medium truncate">{test.name}</span>
 		{#if test.module}
 			<span class="ml-2 font-mono text-[10.5px] text-[var(--color-faint)]">{test.module}</span>
+		{/if}
+		{#if collapsed && verdictValue !== ''}
+			<span
+				class={verdictValue === 'pass'
+					? 'chip-pass'
+					: verdictValue === 'failed'
+						? 'chip-fail'
+						: 'chip-skip'}
+			>
+				{verdictValue}
+			</span>
 		{/if}
 		<span class="ml-auto {statusChip.cls}">{statusChip.text}</span>
 		<button class="btn-run" onclick={onRun} disabled={running}>
@@ -115,6 +149,7 @@
 		</button>
 	</header>
 
+	{#if !collapsed}
 	<div class="mt-2 space-y-2">
 		{#if test.description}
 			<p class="pv-desc">{test.description}</p>
@@ -253,4 +288,5 @@
 			></textarea>
 		{/if}
 	</div>
+	{/if}
 </article>
