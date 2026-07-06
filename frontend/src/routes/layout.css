@@ -151,27 +151,6 @@ button {
 	.progress-seg-idle {
 		@apply h-1.5 rounded-sm bg-[var(--color-border)];
 	}
-	/* Top toolbar — Open / Save As / About / Inspect / Zoom / Exit.
-	   Small, tight, mono captions; hover state reveals the accent. */
-	.tb-btn {
-		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono text-[var(--color-dim)] hover:bg-[var(--color-accent-bg)] hover:text-[var(--color-accent-deep)] disabled:opacity-40 disabled:hover:bg-transparent disabled:hover:text-[var(--color-dim)];
-	}
-	.tb-btn-danger {
-		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono text-[var(--color-dim)] hover:bg-[var(--color-fail-bg)] hover:text-[var(--color-fail)];
-	}
-	.tb-sep {
-		@apply mx-1 h-4 w-px bg-[var(--color-border)] self-center;
-	}
-	.tb-zoom {
-		@apply inline-flex items-center rounded border border-[var(--color-border)] bg-[var(--color-surface)] text-[11px] font-mono text-[var(--color-dim)];
-	}
-	.tb-zoom > button {
-		@apply px-1.5 py-0.5 hover:text-[var(--color-accent-deep)];
-	}
-	.tb-zoom > span {
-		@apply px-1.5 py-0.5 border-x border-[var(--color-border)] tabular-nums;
-	}
-
 	.mode-toggle {
 		@apply inline-flex rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-[11.5px] font-mono;
 	}

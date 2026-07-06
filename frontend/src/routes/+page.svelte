@@ -100,6 +100,7 @@
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
 	let unsubEnv: (() => void) | null = null;
+	let unsubMenu: (() => void) | null = null;
 
 	const LOG_CAP = 500;
 
@@ -135,6 +136,40 @@
 		unsubEnv = Events.On('env:changed', () => {
 			void refreshSession();
 		}) as unknown as () => void;
+		// Menu-driven UI commands emitted from the native menu bar.
+		// Payload is a string: "about" | "zoom-in" | "zoom-out" |
+		// "zoom-reset" | "export" | "welcome" | "opened:<path>" |
+		// "saved-as:<path>".
+		unsubMenu = Events.On('ui:menu', (ev: { data?: unknown }) => {
+			const raw = ev?.data;
+			const action = typeof raw === 'string' ? raw : '';
+			if (!action) return;
+			if (action === 'about') {
+				showAbout = true;
+			} else if (action === 'zoom-in') {
+				setZoom(zoom + 0.1);
+			} else if (action === 'zoom-out') {
+				setZoom(zoom - 0.1);
+			} else if (action === 'zoom-reset') {
+				setZoom(1);
+			} else if (action === 'export') {
+				if (result?.model) showExportDialog = true;
+			} else if (action === 'welcome') {
+				showWelcome = true;
+			} else if (action.startsWith('opened:')) {
+				path = action.slice('opened:'.length);
+				showWelcome = false;
+				mode = 'run';
+				void refreshAfterMenuOpen();
+			} else if (action.startsWith('saved-as:')) {
+				path = action.slice('saved-as:'.length);
+				saveStatus = 'saved as';
+				setTimeout(() => (saveStatus = ''), 1500);
+				void AppService.RecentFiles()
+					.then((r) => (recent = r))
+					.catch(() => {});
+			}
+		}) as unknown as () => void;
 
 		// Boot: hydrate recent list; if a document was previously open,
 		// auto-open the top entry and default to Run mode (plan §14).
@@ -164,6 +199,11 @@
 		}
 		try {
 			unsubEnv?.();
+		} catch {
+			/* noop */
+		}
+		try {
+			unsubMenu?.();
 		} catch {
 			/* noop */
 		}
@@ -198,6 +238,41 @@
 		} catch (e) {
 			callError = String(e);
 			result = null;
+		} finally {
+			loading = false;
+		}
+	}
+
+	// After the native File > Open handler has already run LoadYAML on
+	// the backend, we still need to bring the frontend caches in
+	// sync: pull the fresh result, session, and recent list, and arm
+	// the watcher. Uses the same load() shell as the (removed) HTML
+	// toolbar Open — but doesn't re-invoke LoadYAML redundantly.
+	async function refreshAfterMenuOpen() {
+		loading = true;
+		callError = '';
+		try {
+			// LoadYAML already ran in the menu handler; call it again is
+			// idempotent and returns the current result — cheaper than
+			// duplicating result-hydration code paths.
+			const r = await AppService.LoadYAML(path);
+			result = r;
+			if (r?.model && !r.error) lastValidResult = r;
+			try {
+				await AppService.WatchYAML(path);
+				watching = true;
+			} catch {
+				watching = false;
+			}
+			await refreshSession();
+			reports = {};
+			try {
+				recent = await AppService.RecentFiles();
+			} catch {
+				/* noop */
+			}
+		} catch (e) {
+			callError = String(e);
 		} finally {
 			loading = false;
 		}
@@ -681,61 +756,6 @@
 		await load();
 	}
 
-	// Toolbar: Open file — launch native picker, then load.
-	async function toolbarOpen() {
-		try {
-			const p = await AppService.OpenFileDialog();
-			if (!p) return;
-			path = p;
-			showWelcome = false;
-			mode = 'run';
-			await load();
-		} catch (e) {
-			alert(`Open gagal: ${e}`);
-		}
-	}
-
-	// Toolbar: Save As — pick a target then save current source there.
-	async function toolbarSaveAs() {
-		try {
-			const p = await AppService.SaveFileDialogAs();
-			if (!p) return;
-			await AppService.SaveYAMLAs(p);
-			path = p;
-			try {
-				await AppService.WatchYAML(p);
-				watching = true;
-			} catch {
-				watching = false;
-			}
-			saveStatus = 'saved as';
-			setTimeout(() => (saveStatus = ''), 1500);
-			try {
-				recent = await AppService.RecentFiles();
-			} catch {
-				/* noop */
-			}
-		} catch (e) {
-			alert(`Save As gagal: ${e}`);
-		}
-	}
-
-	function toolbarInspect() {
-		void AppService.OpenDevTools().catch((e) =>
-			console.warn('[UATron] OpenDevTools', e),
-		);
-	}
-
-	async function toolbarExit() {
-		if (session?.dirty || editorDirty) {
-			if (!window.confirm('Ada perubahan belum tersimpan. Tetap keluar?')) return;
-		}
-		try {
-			await AppService.Quit();
-		} catch (e) {
-			console.warn('[UATron] Quit', e);
-		}
-	}
 
 	async function newProject(p: string) {
 		path = p;
@@ -853,133 +873,86 @@
 	class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans"
 	style="zoom: {zoom};"
 >
-	<!-- Toolbar row: logo · file actions · view actions · exit -->
-	<header
-		class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 py-1.5 shrink-0 bg-[var(--color-surface-alt)]"
+	<!-- Compact status strip: mode toggle · env selector · file path ·
+	     dirty · watching · backend. File actions (Open, Save As, Export,
+	     Exit, Zoom, Inspect, About) live on the native menu bar built
+	     in main.go — this row is intentionally thin. -->
+	<div
+		class="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] px-3 py-1.5 shrink-0 text-[11px] font-mono text-[var(--color-dim)]"
 	>
-		<span class="font-mono text-[14px] font-semibold text-[var(--color-ink)] pr-3">
-			UA<span class="text-[var(--color-accent)]">Tron</span>
-		</span>
-		<button class="tb-btn" onclick={toolbarOpen} title="Buka uat.yml">
-			<span aria-hidden="true">📂</span> Open
-		</button>
-		<button
-			class="tb-btn"
-			onclick={toolbarSaveAs}
-			disabled={!result?.model}
-			title="Simpan sebagai file lain"
-		>
-			<span aria-hidden="true">💾</span> Save As
-		</button>
-		<button
-			class="tb-btn"
-			onclick={() => (showExportDialog = true)}
-			disabled={!result?.model}
-			title="Export UAT report (HTML)"
-		>
-			<span aria-hidden="true">↗</span> Export
-		</button>
-		<span class="tb-sep"></span>
-		<button class="tb-btn" onclick={() => (showAbout = true)} title="Tentang UATron">
-			<span aria-hidden="true">ℹ</span> About
-		</button>
-		<button class="tb-btn" onclick={toolbarInspect} title="Buka developer tools">
-			<span aria-hidden="true">🔍</span> Inspect
-		</button>
-		<span class="tb-sep"></span>
-		<div class="tb-zoom" title="Zoom">
-			<button onclick={() => setZoom(zoom - 0.1)} aria-label="Zoom out">−</button>
-			<span>{Math.round(zoom * 100)}%</span>
-			<button onclick={() => setZoom(zoom + 0.1)} aria-label="Zoom in">+</button>
-			<button onclick={() => setZoom(1)} aria-label="Reset zoom" title="Reset zoom">⤾</button>
-		</div>
-		<span class="tb-sep"></span>
-		<button class="tb-btn-danger" onclick={toolbarExit} title="Keluar dari UATron">
-			<span aria-hidden="true">✕</span> Exit
-		</button>
-
-		<div class="ml-auto flex items-center gap-2">
-			<div class="mode-toggle">
-				<button
-					class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-					onclick={() => (mode = 'build')}>Build</button
-				>
-				<button
-					class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-					onclick={() => {
-						mode = 'run';
-						activeTab = 'log';
-						drawerOpen = true;
-						void refreshSession();
-					}}>Run</button
-				>
-			</div>
-			<EnvSelector
-				envs={session?.envs ?? []}
-				activeId={session?.env_id ?? ''}
-				decl={session?.global_decl ?? {}}
-				onActivate={activateEnv}
-				onManage={() => (showEnvManager = true)}
-			/>
-			<div
-				class="flex items-center gap-1 text-[11px] font-mono {backendOk
-					? 'text-[var(--color-pass)]'
-					: 'text-[var(--color-fail)]'}"
-				title="Backend health"
+		<div class="mode-toggle">
+			<button
+				class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => (mode = 'build')}>Build</button
 			>
-				<span
-					class="h-1.5 w-1.5 rounded-full {backendOk
-						? 'bg-[var(--color-pass)]'
-						: 'bg-[var(--color-fail)]'}"
-				></span>
-				{backend}
-			</div>
+			<button
+				class={mode === 'run' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
+				onclick={() => {
+					mode = 'run';
+					activeTab = 'log';
+					drawerOpen = true;
+					void refreshSession();
+				}}>Run</button
+			>
 		</div>
-	</header>
-
-	<!-- Status strip: file path, dirty dot, cache warnings, watching -->
-	{#if path || session?.cached_in === 'userdata'}
-		<div
-			class="flex items-center gap-3 border-b border-[var(--color-border)] px-4 py-1 bg-[var(--color-surface)] text-[11px] font-mono text-[var(--color-dim)]"
-		>
-			{#if path}
-				<span class="truncate" title={path}>{path}</span>
-			{/if}
-			{#if session?.dirty}
-				<span
-					class="inline-flex items-center gap-1 text-[var(--color-run)]"
-					title="Perubahan belum tersimpan"
-				>
-					<span class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"></span>
-					unsaved
-				</span>
-			{/if}
-			{#if session?.cached_in === 'userdata'}
-				<span
-					class="rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
-					title="Cache env disimpan di direktori userdata (folder project read-only)."
-				>
-					userdata cache
-				</span>
-			{/if}
-			<span class="ml-auto">autosave · cache env</span>
+		<EnvSelector
+			envs={session?.envs ?? []}
+			activeId={session?.env_id ?? ''}
+			decl={session?.global_decl ?? {}}
+			onActivate={activateEnv}
+			onManage={() => (showEnvManager = true)}
+		/>
+		{#if path}
+			<span class="truncate min-w-0 flex-1" title={path}>{path}</span>
+		{:else}
+			<span class="text-[var(--color-faint)] italic flex-1">no file — File › Open…</span>
+		{/if}
+		{#if session?.dirty}
 			<span
-				class="inline-flex items-center gap-1 {watching
-					? 'text-[var(--color-pass)]'
-					: 'text-[var(--color-faint)]'}"
-				title={watching
-					? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
-					: 'File tidak sedang di-watch.'}
+				class="inline-flex items-center gap-1 text-[var(--color-run)]"
+				title="Perubahan belum tersimpan"
 			>
-				<span
-					class="h-1.5 w-1.5 rounded-full {watching
-						? 'bg-[var(--color-pass)]'
-						: 'bg-[var(--color-faint)]'}"
-				></span>
-				watching: {watching ? '✓' : '✗'}
+				<span class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"></span>
+				unsaved
 			</span>
-		</div>
-	{/if}
+		{/if}
+		{#if session?.cached_in === 'userdata'}
+			<span
+				class="rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
+				title="Cache env disimpan di direktori userdata (folder project read-only)."
+			>
+				userdata cache
+			</span>
+		{/if}
+		<span
+			class="inline-flex items-center gap-1 {watching
+				? 'text-[var(--color-pass)]'
+				: 'text-[var(--color-faint)]'}"
+			title={watching
+				? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
+				: 'File tidak sedang di-watch.'}
+		>
+			<span
+				class="h-1.5 w-1.5 rounded-full {watching
+					? 'bg-[var(--color-pass)]'
+					: 'bg-[var(--color-faint)]'}"
+			></span>
+			watch:{watching ? '✓' : '✗'}
+		</span>
+		<span
+			class="inline-flex items-center gap-1 {backendOk
+				? 'text-[var(--color-pass)]'
+				: 'text-[var(--color-fail)]'}"
+			title="Backend health"
+		>
+			<span
+				class="h-1.5 w-1.5 rounded-full {backendOk
+					? 'bg-[var(--color-pass)]'
+					: 'bg-[var(--color-fail)]'}"
+			></span>
+			{backend}
+		</span>
+	</div>
 
 	{#if showEnvManager}
 		<EnvManager
