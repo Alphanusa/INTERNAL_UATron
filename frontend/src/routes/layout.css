@@ -1,6 +1,43 @@
 @import 'tailwindcss';
 @import url('https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans:wght@400;500;600&display=swap');
 
+/* Lock light color scheme so form controls (inputs, textareas, selects,
+   scrollbars) don't inherit the OS dark theme and paint dark-on-dark
+   inside the webview. Explicit background + ink on html/body guards
+   against the same on scroll overflow. */
+:root {
+	color-scheme: light;
+}
+html,
+body {
+	background-color: #FFFFFF;
+	color: #17202B;
+}
+input,
+textarea,
+select,
+button {
+	color-scheme: light;
+}
+
+/* Kill OS/WebView2 dark-mode button paint. Edge WebView2 with system
+   dark-mode paints unstyled <button>s with its dark accent — same for
+   <select>. Reset to transparent bg + inherit color so component
+   classes below (.btn-run / .btn-ghost / .btn-mini etc.) decide the
+   visuals. Wrapped in :where() so specificity is zero — otherwise the
+   unlayered button rule wins over @layer components' .btn-run and
+   .mode-toggle-btn-active, which would strip their accent bg. */
+:where(button) {
+	background-color: transparent;
+	color: inherit;
+	appearance: none;
+	-webkit-appearance: none;
+}
+:where(select) {
+	background-color: #FFFFFF;
+	color: #17202B;
+}
+
 /* Design tokens — plan §11, §15. Aksen biru, permukaan putih. Nanti
    ditutup dengan [data-theme="dark"] block untuk switch tema. */
 @theme {
@@ -97,10 +134,18 @@
 	/* Run screen — buttons, verdict chips, progress bar segments. Same
 	   convention: variant classes list every utility in full. */
 	.btn-run {
-		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider bg-[var(--color-accent)] text-white hover:brightness-110 disabled:opacity-50;
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[10.5px] font-mono uppercase tracking-wider bg-[var(--color-accent)] text-white hover:brightness-110 disabled:opacity-50;
 	}
 	.btn-ghost {
-		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider border border-[var(--color-border)] text-[var(--color-dim)] hover:bg-[var(--color-surface-alt)] hover:text-[var(--color-ink)] disabled:opacity-50;
+		@apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-mono uppercase tracking-wider border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-dim)] hover:bg-[var(--color-surface-alt)] hover:text-[var(--color-ink)] disabled:opacity-50;
+	}
+	/* Compact button — for header chips (Snippet, + Test, × Chain, ×,
+	   collapse toggle). Tight padding, no uppercase, no bold border. */
+	.btn-mini {
+		@apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-mono bg-[var(--color-surface)] text-[var(--color-dim)] hover:bg-[var(--color-surface-alt)] hover:text-[var(--color-ink)] border border-[var(--color-border)] disabled:opacity-40;
+	}
+	.btn-mini-danger {
+		@apply inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-[11px] font-mono bg-[var(--color-surface)] text-[var(--color-dim)] hover:bg-[var(--color-fail-bg)] hover:text-[var(--color-fail)] border border-[var(--color-border)] disabled:opacity-40;
 	}
 	.chip-pass {
 		@apply rounded-full px-2 py-0.5 text-[11px] font-mono bg-[var(--color-pass-bg)] text-[var(--color-pass)] border border-transparent;
@@ -133,13 +178,13 @@
 		@apply h-1.5 rounded-sm bg-[var(--color-border)];
 	}
 	.mode-toggle {
-		@apply inline-flex rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-[11.5px] font-mono;
+		@apply inline-flex rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-0.5 text-[10.5px] font-mono;
 	}
 	.mode-toggle-btn {
-		@apply rounded px-2 py-0.5 uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)];
+		@apply rounded px-1.5 py-0.5 uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)];
 	}
 	.mode-toggle-btn-active {
-		@apply rounded px-2 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
+		@apply rounded px-1.5 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
 	}
 	/* Splitter — drag-handle placed between two panes. Renders as a
 	   4px column (vertical) or row (horizontal); hovering / dragging
@@ -152,6 +197,55 @@
 	}
 	.splitter-drag {
 		@apply bg-[var(--color-accent)];
+	}
+
+	/* Vertically-resizable pre container for run output. Uses the
+	   native CSS `resize: vertical` — a small grip appears at the
+	   bottom-right corner. Overflow scrolls inside so the outer
+	   layout never grows. */
+	.result-pane {
+		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface-alt)] p-2 font-mono text-[11.5px] leading-relaxed overflow-auto;
+		resize: vertical;
+		min-height: 60px;
+		max-height: 640px;
+		height: 180px;
+	}
+	.result-pane-fail {
+		@apply rounded border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2 font-mono text-[11.5px] leading-relaxed overflow-auto;
+		resize: vertical;
+		min-height: 60px;
+		max-height: 640px;
+		height: 180px;
+	}
+
+	/* Form-editor long-scroll layout ("WordPress-like"). Card sections
+	   stack vertically with clear separators, no chain/test picker. */
+	.fe-chain {
+		@apply rounded-md border border-[var(--color-border)] bg-[var(--color-surface)];
+	}
+	.fe-chain-head {
+		@apply flex items-center gap-2 px-3 py-1.5 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] rounded-t-md;
+	}
+	.fe-chain-badge {
+		@apply rounded bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] px-1.5 py-0.5 text-[10px] font-mono uppercase tracking-wider;
+	}
+	.fe-test {
+		@apply border-t border-[var(--color-border)] px-3 py-3;
+	}
+	.fe-test:first-of-type {
+		@apply border-t-0;
+	}
+	.fe-test-head {
+		@apply flex items-center gap-2 flex-wrap;
+	}
+	.fe-input {
+		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)];
+	}
+	/* Field label paired with .fe-input on the same grid row. Matches
+	   input text size (12px) so the row reads as one balanced pair
+	   instead of a small label + big input. */
+	.fe-label {
+		@apply text-[12px] font-mono text-[var(--color-dim)] pt-1;
 	}
 }
 

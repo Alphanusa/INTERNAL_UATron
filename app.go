@@ -1358,6 +1358,71 @@ func isReadOnlyErr(err error) bool {
 		errors.Is(err, os.ErrPermission)
 }
 
+// --- Toolbar helpers (native dialogs, devtools, quit) ------------------
+
+// OpenFileDialog shows the native "Open" picker filtered to yaml files
+// and returns the chosen path. Empty string = user cancelled.
+func (a *AppService) OpenFileDialog() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not running")
+	}
+	d := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:          "Open uat.yml",
+		CanChooseFiles: true,
+		Window:         app.Window.Current(),
+		Filters: []application.FileFilter{
+			{DisplayName: "UAT scenario (yaml)", Pattern: "*.yml;*.yaml"},
+			{DisplayName: "All files", Pattern: "*.*"},
+		},
+	})
+	path, err := d.PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// SaveFileDialogAs shows the native "Save As" picker filtered to yaml
+// files and returns the chosen path. Empty string = user cancelled.
+func (a *AppService) SaveFileDialogAs() (string, error) {
+	app := application.Get()
+	if app == nil {
+		return "", errors.New("application not running")
+	}
+	d := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:                "Save uat.yml as",
+		Filename:             "uat.yml",
+		CanCreateDirectories: true,
+		Window:               app.Window.Current(),
+		Filters: []application.FileFilter{
+			{DisplayName: "UAT scenario (yaml)", Pattern: "*.yml;*.yaml"},
+		},
+	})
+	path, err := d.PromptForSingleSelection()
+	if err != nil {
+		return "", err
+	}
+	return path, nil
+}
+
+// OpenDevTools flips the webview inspector open — for the toolbar
+// "Inspect element" button. No-op if no window is current.
+func (a *AppService) OpenDevTools() {
+	if app := application.Get(); app != nil {
+		if w := app.Window.Current(); w != nil {
+			w.OpenDevTools()
+		}
+	}
+}
+
+// Quit terminates the app — called from the toolbar Exit button.
+func (a *AppService) Quit() {
+	if app := application.Get(); app != nil {
+		app.Quit()
+	}
+}
+
 // --- Recent files ---------------------------------------------------------
 
 func (a *AppService) RecentFiles() []RecentFile {

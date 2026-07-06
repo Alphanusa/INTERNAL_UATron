@@ -10,6 +10,8 @@
 		report,
 		verdict,
 		running,
+		collapseNonce = 0,
+		expandNonce = 0,
 		onRun,
 		onRunFrom,
 		onVerdict,
@@ -19,12 +21,28 @@
 		report: TestReport | null;
 		verdict: Verdict | null;
 		running: boolean;
+		// Bumped by the RunPanel's Collapse All / Expand All buttons.
+		collapseNonce?: number;
+		expandNonce?: number;
 		onRun: () => void;
 		onRunFrom: () => void;
 		onVerdict: (value: string, note: string) => void;
 	} = $props();
 
-	let expanded = $state<boolean>(false);
+	// Whole-card collapse — hides description, expected, hasil aktual,
+	// verdict textarea. Header (id/name/mode/status/verdict chip/run
+	// buttons) stays visible so the tester can still act on the row.
+	let collapsed = $state<boolean>(false);
+	$effect(() => {
+		if (collapseNonce > 0) collapsed = true;
+	});
+	$effect(() => {
+		if (expandNonce > 0) collapsed = false;
+	});
+
+	// Result pane inside the body — expanded by default once a report
+	// arrives so the tester sees output the moment a run finishes.
+	let expanded = $state<boolean>(true);
 	let bodyTab = $state<'json' | 'raw'>('json');
 
 	const modePillClass = $derived.by(() => {
@@ -97,11 +115,30 @@
 
 <article class="pv-card">
 	<header class="flex items-center gap-2 flex-wrap">
+		<button
+			class="btn-mini"
+			onclick={() => (collapsed = !collapsed)}
+			title={collapsed ? 'Buka detail' : 'Tutup detail'}
+			aria-label={collapsed ? 'Expand test' : 'Collapse test'}
+		>
+			{collapsed ? '▸' : '▾'}
+		</button>
 		<span class="font-mono text-[12px] font-semibold text-[var(--color-ink)]">{test.id}</span>
 		<span class={modePillClass}>{test.mode || '?'}</span>
 		<span class="text-[13px] font-medium truncate">{test.name}</span>
 		{#if test.module}
 			<span class="ml-2 font-mono text-[10.5px] text-[var(--color-faint)]">{test.module}</span>
+		{/if}
+		{#if collapsed && verdictValue !== ''}
+			<span
+				class={verdictValue === 'pass'
+					? 'chip-pass'
+					: verdictValue === 'failed'
+						? 'chip-fail'
+						: 'chip-skip'}
+			>
+				{verdictValue}
+			</span>
 		{/if}
 		<span class="ml-auto {statusChip.cls}">{statusChip.text}</span>
 		<button class="btn-run" onclick={onRun} disabled={running}>
@@ -112,6 +149,7 @@
 		</button>
 	</header>
 
+	{#if !collapsed}
 	<div class="mt-2 space-y-2">
 		{#if test.description}
 			<p class="pv-desc">{test.description}</p>
@@ -123,7 +161,9 @@
 			</div>
 		{/if}
 
-		<!-- Actual result — collapsed by default. -->
+		<!-- Actual result — expanded by default once a run has produced
+		     one; the pre containers are vertically resizable so the tester
+		     can drag them larger without losing the row header/verdict. -->
 		<div>
 			<button
 				class="text-[11.5px] font-mono uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)]"
@@ -135,6 +175,9 @@
 						>{report.duration_ms}ms</span
 					>
 				{/if}
+				<span class="ml-2 text-[10px] text-[var(--color-faint)] italic">
+					(drag sudut kanan-bawah panel untuk resize)
+				</span>
 			</button>
 			{#if expanded}
 				<div class="mt-2 space-y-2">
@@ -175,21 +218,18 @@
 							>
 						</div>
 						{#if bodyTab === 'json' && report.http.json != null}
-							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{JSON.stringify(
+							<pre class="result-pane whitespace-pre-wrap">{JSON.stringify(
 									report.http.json,
 									null,
 									2,
 								)}</pre>
 						{:else}
-							<pre
-								class="max-h-64 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-									.http.body || '(empty)'}</pre>
+							<pre class="result-pane whitespace-pre-wrap">{report.http.body ||
+									'(empty)'}</pre>
 						{/if}
 						<details class="text-[11.5px]">
 							<summary class="cursor-pointer text-[var(--color-dim)]">Headers</summary>
-							<pre
-								class="mt-1 max-h-40 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 font-mono whitespace-pre-wrap">{fmtHeaders(
+							<pre class="result-pane whitespace-pre-wrap mt-1" style="height: 120px;">{fmtHeaders(
 									report.http.headers,
 								)}</pre>
 						</details>
@@ -200,17 +240,15 @@
 						{#if report.command.stdout}
 							<div>
 								<p class="pv-label">stdout</p>
-								<pre
-									class="max-h-48 overflow-auto rounded border border-[var(--color-border)] bg-[var(--color-surface)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-										.command.stdout}</pre>
+								<pre class="result-pane whitespace-pre-wrap mt-1">{report.command
+										.stdout}</pre>
 							</div>
 						{/if}
 						{#if report.command.stderr}
 							<div>
 								<p class="pv-label">stderr</p>
-								<pre
-									class="max-h-48 overflow-auto rounded border border-[var(--color-fail)] bg-[var(--color-fail-bg)] p-2 text-[11.5px] font-mono whitespace-pre-wrap">{report
-										.command.stderr}</pre>
+								<pre class="result-pane-fail whitespace-pre-wrap mt-1">{report.command
+										.stderr}</pre>
 							</div>
 						{/if}
 					{/if}
@@ -250,4 +288,5 @@
 			></textarea>
 		{/if}
 	</div>
+	{/if}
 </article>

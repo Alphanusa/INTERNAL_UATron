@@ -59,6 +59,15 @@
 	let recent = $state<RecentFile[]>([]);
 	let showWelcome = $state<boolean>(true);
 
+	// About modal + zoom level. Zoom scales the entire app via CSS
+	// custom property + `zoom`; Wails webview honors both. Clamp to
+	// [0.6, 1.8] so the layout can't collapse or explode.
+	let showAbout = $state<boolean>(false);
+	let zoom = $state<number>(1);
+	function setZoom(next: number) {
+		zoom = Math.min(1.8, Math.max(0.6, Math.round(next * 100) / 100));
+	}
+
 	// Build editor state — separate from result.source so the user can
 	// have unsaved edits without those bleeding into Preview/Run before
 	// they parse valid.
@@ -69,8 +78,10 @@
 	let parseTimer: number | null = null;
 	let saveTimer: number | null = null;
 
-	// Sub-toggle Form/Code di pane kiri mode Build.
-	let subMode = $state<'form' | 'code'>('code');
+	// Sub-toggle Form/Code di pane kiri mode Build. Form dulu — user
+	// buka Build biasanya untuk edit skenario, bukan langsung yaml
+	// raw. Code editor tetap satu klik.
+	let subMode = $state<'form' | 'code'>('form');
 
 	// Snippet palette state (Step 13).
 	let snippets = $state<SnippetView[]>([]);
@@ -91,6 +102,7 @@
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
 	let unsubEnv: (() => void) | null = null;
+	let unsubMenu: (() => void) | null = null;
 
 	const LOG_CAP = 500;
 
@@ -126,6 +138,40 @@
 		unsubEnv = Events.On('env:changed', () => {
 			void refreshSession();
 		}) as unknown as () => void;
+		// Menu-driven UI commands emitted from the native menu bar.
+		// Payload is a string: "about" | "zoom-in" | "zoom-out" |
+		// "zoom-reset" | "export" | "welcome" | "opened:<path>" |
+		// "saved-as:<path>".
+		unsubMenu = Events.On('ui:menu', (ev: { data?: unknown }) => {
+			const raw = ev?.data;
+			const action = typeof raw === 'string' ? raw : '';
+			if (!action) return;
+			if (action === 'about') {
+				showAbout = true;
+			} else if (action === 'zoom-in') {
+				setZoom(zoom + 0.1);
+			} else if (action === 'zoom-out') {
+				setZoom(zoom - 0.1);
+			} else if (action === 'zoom-reset') {
+				setZoom(1);
+			} else if (action === 'export') {
+				if (result?.model) showExportDialog = true;
+			} else if (action === 'welcome') {
+				showWelcome = true;
+			} else if (action.startsWith('opened:')) {
+				path = action.slice('opened:'.length);
+				showWelcome = false;
+				mode = 'run';
+				void refreshAfterMenuOpen();
+			} else if (action.startsWith('saved-as:')) {
+				path = action.slice('saved-as:'.length);
+				saveStatus = 'saved as';
+				setTimeout(() => (saveStatus = ''), 1500);
+				void AppService.RecentFiles()
+					.then((r) => (recent = r))
+					.catch(() => {});
+			}
+		}) as unknown as () => void;
 
 		// Boot: hydrate recent list; if a document was previously open,
 		// auto-open the top entry and default to Run mode (plan §14).
@@ -155,6 +201,11 @@
 		}
 		try {
 			unsubEnv?.();
+		} catch {
+			/* noop */
+		}
+		try {
+			unsubMenu?.();
 		} catch {
 			/* noop */
 		}
@@ -189,6 +240,41 @@
 		} catch (e) {
 			callError = String(e);
 			result = null;
+		} finally {
+			loading = false;
+		}
+	}
+
+	// After the native File > Open handler has already run LoadYAML on
+	// the backend, we still need to bring the frontend caches in
+	// sync: pull the fresh result, session, and recent list, and arm
+	// the watcher. Uses the same load() shell as the (removed) HTML
+	// toolbar Open — but doesn't re-invoke LoadYAML redundantly.
+	async function refreshAfterMenuOpen() {
+		loading = true;
+		callError = '';
+		try {
+			// LoadYAML already ran in the menu handler; call it again is
+			// idempotent and returns the current result — cheaper than
+			// duplicating result-hydration code paths.
+			const r = await AppService.LoadYAML(path);
+			result = r;
+			if (r?.model && !r.error) lastValidResult = r;
+			try {
+				await AppService.WatchYAML(path);
+				watching = true;
+			} catch {
+				watching = false;
+			}
+			await refreshSession();
+			reports = {};
+			try {
+				recent = await AppService.RecentFiles();
+			} catch {
+				/* noop */
+			}
+		} catch (e) {
+			callError = String(e);
 		} finally {
 			loading = false;
 		}
@@ -672,6 +758,7 @@
 		await load();
 	}
 
+
 	async function newProject(p: string) {
 		path = p;
 		showWelcome = false;
@@ -784,19 +871,17 @@
 	}
 </script>
 
-<div class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans">
-	<!-- Top bar -->
-	<header
-		class="flex items-center gap-4 border-b border-[var(--color-border)] px-4 py-2.5 shrink-0"
+<div
+	class="flex h-screen flex-col bg-[var(--color-surface)] text-[var(--color-ink)] font-sans"
+	style="zoom: {zoom};"
+>
+	<!-- Compact status strip: mode toggle · env selector · file path ·
+	     dirty · watching · backend. File actions (Open, Save As, Export,
+	     Exit, Zoom, Inspect, About) live on the native menu bar built
+	     in main.go — this row is intentionally thin. -->
+	<div
+		class="flex items-center gap-2 border-b border-[var(--color-border)] bg-[var(--color-surface-alt)] px-3 py-1.5 shrink-0 text-[11px] font-mono text-[var(--color-dim)]"
 	>
-		<div class="flex items-center gap-2">
-			<div class="h-6 w-6 rounded-md bg-[var(--color-accent)] grid place-items-center">
-				<span class="text-white text-[11px] font-semibold tracking-tight">UA</span>
-			</div>
-			<span class="font-mono text-[15px] font-semibold">
-				UA<span class="text-[var(--color-accent)]">Tron</span>
-			</span>
-		</div>
 		<div class="mode-toggle">
 			<button
 				class={mode === 'build' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
@@ -812,56 +897,64 @@
 				}}>Run</button
 			>
 		</div>
+		<EnvSelector
+			envs={session?.envs ?? []}
+			activeId={session?.env_id ?? ''}
+			decl={session?.global_decl ?? {}}
+			onActivate={activateEnv}
+			onManage={() => (showEnvManager = true)}
+		/>
+		{#if path}
+			<span class="truncate min-w-0 flex-1" title={path}>{path}</span>
+		{:else}
+			<span class="text-[var(--color-faint)] italic flex-1">no file — File › Open…</span>
+		{/if}
 		{#if session?.dirty}
 			<span
-				class="h-2 w-2 rounded-full bg-[var(--color-run)]"
+				class="inline-flex items-center gap-1 text-[var(--color-run)]"
 				title="Perubahan belum tersimpan"
-			></span>
+			>
+				<span class="h-1.5 w-1.5 rounded-full bg-[var(--color-run)]"></span>
+				unsaved
+			</span>
 		{/if}
 		{#if session?.cached_in === 'userdata'}
 			<span
-				class="text-[10.5px] font-mono rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
+				class="rounded bg-[var(--color-run-bg)] text-[var(--color-run)] px-1.5 py-0.5"
 				title="Cache env disimpan di direktori userdata (folder project read-only)."
 			>
 				userdata cache
 			</span>
 		{/if}
 		<span
-			class="text-[11px] font-mono text-[var(--color-faint)] pl-3 border-l border-[var(--color-border)]"
-			title="Verdict + chain params tersimpan per environment (Step 10)."
+			class="inline-flex items-center gap-1 {watching
+				? 'text-[var(--color-pass)]'
+				: 'text-[var(--color-faint)]'}"
+			title={watching
+				? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
+				: 'File tidak sedang di-watch.'}
 		>
-			autosave · cache env
+			<span
+				class="h-1.5 w-1.5 rounded-full {watching
+					? 'bg-[var(--color-pass)]'
+					: 'bg-[var(--color-faint)]'}"
+			></span>
+			watch:{watching ? '✓' : '✗'}
 		</span>
-		<div class="ml-auto flex items-center gap-2">
-			<button
-				class="btn-ghost"
-				onclick={() => (showExportDialog = true)}
-				disabled={!result?.model}
-				title="Export UAT report (HTML)"
-			>
-				Export
-			</button>
-			<EnvSelector
-				envs={session?.envs ?? []}
-				activeId={session?.env_id ?? ''}
-				decl={session?.global_decl ?? {}}
-				onActivate={activateEnv}
-				onManage={() => (showEnvManager = true)}
-			/>
-			<div
-				class="flex items-center gap-2 text-[11.5px] font-mono {backendOk
-					? 'text-[var(--color-pass)]'
-					: 'text-[var(--color-fail)]'}"
-			>
-				<span
-					class="h-1.5 w-1.5 rounded-full {backendOk
-						? 'bg-[var(--color-pass)]'
-						: 'bg-[var(--color-fail)]'}"
-				></span>
-				backend: {backend}
-			</div>
-		</div>
-	</header>
+		<span
+			class="inline-flex items-center gap-1 {backendOk
+				? 'text-[var(--color-pass)]'
+				: 'text-[var(--color-fail)]'}"
+			title="Backend health"
+		>
+			<span
+				class="h-1.5 w-1.5 rounded-full {backendOk
+					? 'bg-[var(--color-pass)]'
+					: 'bg-[var(--color-fail)]'}"
+			></span>
+			{backend}
+		</span>
+	</div>
 
 	{#if showEnvManager}
 		<EnvManager
@@ -901,48 +994,6 @@
 			onForget={forgetRecent}
 		/>
 	{/if}
-
-	<!-- Load bar -->
-	<div
-		class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-2.5 bg-[var(--color-surface-alt)]"
-	>
-		<label
-			for="uat-path"
-			class="text-[11px] font-mono uppercase tracking-wider text-[var(--color-dim)]">uat.yml</label
-		>
-		<input
-			id="uat-path"
-			type="text"
-			bind:value={path}
-			class="flex-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
-			placeholder="docs/uat.yml"
-			onkeydown={(e) => {
-				if (e.key === 'Enter') load();
-			}}
-		/>
-		<button
-			class="rounded-md bg-[var(--color-accent)] px-3 py-1.5 text-[12.5px] font-medium text-white hover:brightness-110 disabled:opacity-50"
-			onclick={() => load()}
-			disabled={loading}
-		>
-			{loading ? 'Loading…' : 'Load'}
-		</button>
-		<span
-			class="ml-2 flex items-center gap-1.5 text-[11px] font-mono {watching
-				? 'text-[var(--color-pass)]'
-				: 'text-[var(--color-faint)]'}"
-			title={watching
-				? 'File watcher aktif; ubah file dan Preview refresh otomatis.'
-				: 'File tidak sedang di-watch.'}
-		>
-			<span
-				class="h-1.5 w-1.5 rounded-full {watching
-					? 'bg-[var(--color-pass)]'
-					: 'bg-[var(--color-faint)]'}"
-			></span>
-			watching: {watching ? '✓' : '✗'}
-		</span>
-	</div>
 
 	<!-- Main -->
 	<main class="flex-1 min-h-0 overflow-hidden bg-[var(--color-surface)]">
@@ -1078,9 +1129,9 @@
 	>
 		<div class="flex items-center gap-1 border-b border-[var(--color-border)] px-3 h-9 shrink-0">
 			<button
-				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
-					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'log';
@@ -1093,9 +1144,9 @@
 				{/if}
 			</button>
 			<button
-				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
-					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'lint';
@@ -1112,7 +1163,7 @@
 			</button>
 			{#if hasError}
 				<button
-					class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
+					class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 					'error'
 						? 'bg-[var(--color-fail-bg)] text-[var(--color-fail)] border border-[var(--color-fail)]'
 						: 'text-[var(--color-fail)] hover:brightness-90'}"
@@ -1200,4 +1251,59 @@
 			</div>
 		{/if}
 	</section>
+
+	{#if showAbout}
+		<div
+			class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
+			role="dialog"
+			aria-modal="true"
+			tabindex="-1"
+			onclick={() => (showAbout = false)}
+			onkeydown={(e) => {
+				if (e.key === 'Escape') showAbout = false;
+			}}
+		>
+			<!-- svelte-ignore a11y_click_events_have_key_events -->
+			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+			<div
+				class="w-[480px] max-w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-6 space-y-3"
+				role="document"
+				onclick={(e) => e.stopPropagation()}
+			>
+				<div class="flex items-center gap-3">
+					<div
+						class="h-9 w-9 rounded-md bg-[var(--color-accent)] grid place-items-center text-white font-mono font-semibold"
+					>
+						UA
+					</div>
+					<div>
+						<p class="text-[16px] font-semibold">UATron</p>
+						<p class="text-[11.5px] text-[var(--color-dim)]">
+							UAT orchestration untuk tester manusia
+						</p>
+					</div>
+				</div>
+				<p class="text-[12.5px] text-[var(--color-dim)] leading-relaxed">
+					Skenario acceptance test yang mencampur perintah <code class="font-mono">command</code>
+					dan panggilan <code class="font-mono">http</code>, dinilai sendiri oleh tester
+					(Pass / Failed / Skip).
+				</p>
+				<dl class="text-[11.5px] font-mono grid grid-cols-[80px_1fr] gap-y-1">
+					<dt class="text-[var(--color-faint)]">backend</dt>
+					<dd class={backendOk ? 'text-[var(--color-pass)]' : 'text-[var(--color-fail)]'}>
+						{backend}
+					</dd>
+					<dt class="text-[var(--color-faint)]">zoom</dt>
+					<dd>{Math.round(zoom * 100)}%</dd>
+					{#if session?.env_name}
+						<dt class="text-[var(--color-faint)]">env</dt>
+						<dd>{session.env_name}</dd>
+					{/if}
+				</dl>
+				<div class="flex justify-end pt-2">
+					<button class="btn-ghost" onclick={() => (showAbout = false)}>Tutup</button>
+				</div>
+			</div>
+		</div>
+	{/if}
 </div>

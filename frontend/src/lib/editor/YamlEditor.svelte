@@ -10,7 +10,14 @@
 	} from '@codemirror/view';
 	import { history, historyKeymap, defaultKeymap, indentWithTab } from '@codemirror/commands';
 	import { yaml } from '@codemirror/lang-yaml';
-	import { syntaxHighlighting, indentOnInput, bracketMatching } from '@codemirror/language';
+	import {
+		syntaxHighlighting,
+		indentOnInput,
+		bracketMatching,
+		codeFolding,
+		foldGutter,
+		foldKeymap,
+	} from '@codemirror/language';
 	import { varsHighlighter } from './varsHighlight';
 	import { uatronYamlTheme, uatronHighlightStyle } from './yamlTheme';
 
@@ -56,6 +63,16 @@
 					// visual anchor untuk cursor.
 					bracketMatching(),
 					indentOnInput(),
+					// Code folding — chevrons in a dedicated gutter, plus the
+					// standard Ctrl+Shift+[ / ] fold/unfold keys. lang-yaml
+					// registers the necessary foldNodeProp on its syntax
+					// tree so chains, tests, and any nested mapping fold
+					// cleanly by indent.
+					codeFolding(),
+					foldGutter({
+						openText: '▾',
+						closedText: '▸',
+					}),
 					yaml(),
 					syntaxHighlighting(uatronHighlightStyle),
 					varsHighlighter,
@@ -63,6 +80,7 @@
 					keymap.of([
 						...defaultKeymap,
 						...historyKeymap,
+						...foldKeymap,
 						indentWithTab,
 						{
 							key: 'Mod-s',
