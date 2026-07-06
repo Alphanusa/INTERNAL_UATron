@@ -1,0 +1,111 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>{{.Title}} — UAT Report</title>
+<style>
+  body { font-family: system-ui, -apple-system, sans-serif; color: #17202B; max-width: 1080px; margin: 2rem auto; padding: 0 1rem; }
+  header { border-bottom: 2px solid #E4E7EC; padding-bottom: 1rem; margin-bottom: 1.5rem; }
+  h1 { margin: 0 0 0.25rem; font-size: 24px; }
+  h2 { font-size: 16px; margin: 1.75rem 0 0.75rem; padding-bottom: 0.25rem; border-bottom: 1px solid #E4E7EC; }
+  .meta { font-size: 12px; color: #5A636D; }
+  .summary { display: flex; flex-wrap: wrap; gap: 0.6rem; margin: 1rem 0 0; }
+  .stat { padding: 0.4rem 0.9rem; border-radius: 4px; background: #F7F8FA; font-size: 12px; font-weight: 500; }
+  .stat.pass { background: #E4F1E8; color: #2E7D46; }
+  .stat.fail { background: #FBE7E2; color: #C24632; }
+  .stat.skip { background: #EEF1F5; color: #5A636D; }
+  .stat.unjudged { background: #F6EDD8; color: #B0781C; }
+  table { border-collapse: collapse; width: 100%; margin-bottom: 0.5rem; font-size: 13px; }
+  th, td { text-align: left; padding: 0.5rem 0.6rem; border-bottom: 1px solid #E4E7EC; vertical-align: top; }
+  th { font-size: 11px; text-transform: uppercase; letter-spacing: 0.05em; color: #5A636D; background: #F7F8FA; font-weight: 600; }
+  .pass { color: #2E7D46; }
+  .fail { color: #C24632; }
+  .skip { color: #5A636D; }
+  .verdict-cell { font-weight: 600; white-space: nowrap; }
+  .code { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; color: #17202B; }
+  .code-dim { font-family: ui-monospace, "SF Mono", Consolas, monospace; font-size: 12px; color: #5A636D; }
+  .redact-warn { color: #B0781C; font-size: 12px; font-weight: 500; }
+  .desc { font-size: 12px; color: #5A636D; margin-top: 0.2rem; }
+  .empty { font-style: italic; color: #98A0A8; }
+  .sensitive-mark { color: #B0781C; }
+</style>
+</head>
+<body>
+  <header>
+    <h1>{{.Title}}</h1>
+    <p class="meta">Environment: <strong>{{.EnvName}}</strong> ·
+       Exported: {{.ExportedAt.Format "2006-01-02 15:04:05 MST"}}
+       {{if .Redacted}}· <span class="redact-warn">sensitive values redacted</span>{{end}}</p>
+    <div class="summary">
+      <span class="stat">Total: {{.Summary.Total}}</span>
+      <span class="stat pass">Pass: {{.Summary.Pass}}</span>
+      <span class="stat fail">Failed: {{.Summary.Failed}}</span>
+      <span class="stat skip">Skip: {{.Summary.Skip}}</span>
+      <span class="stat unjudged">Unjudged: {{.Summary.Unjudged}}</span>
+    </div>
+  </header>
+
+  <section>
+    <h2>Environment values</h2>
+    {{if .Globals}}
+    <table>
+      <thead><tr><th style="width:25%">Key</th><th style="width:40%">Value</th><th>Description</th></tr></thead>
+      <tbody>
+      {{range .Globals}}
+        <tr>
+          <td class="code">{{.Name}}{{if .Sensitive}} <span class="sensitive-mark" title="sensitive">🔒</span>{{end}}</td>
+          <td class="code-dim">{{.Value}}</td>
+          <td>{{.Description}}</td>
+        </tr>
+      {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="empty">Tidak ada global values.</p>
+    {{end}}
+  </section>
+
+  {{range .Chains}}
+  <section>
+    <h2>{{.Name}}</h2>
+    {{if .Tests}}
+    <table>
+      <thead>
+        <tr>
+          <th style="width:9%">ID</th>
+          <th style="width:22%">Test</th>
+          <th style="width:6%">Mode</th>
+          <th style="width:20%">Endpoint</th>
+          <th style="width:15%">Expected</th>
+          <th style="width:9%">Verdict</th>
+          <th style="width:14%">Catatan</th>
+          <th style="width:5%">Durasi</th>
+        </tr>
+      </thead>
+      <tbody>
+        {{range .Tests}}
+        <tr>
+          <td class="code">{{.ID}}</td>
+          <td>
+            {{.Name}}
+            {{if .Description}}<div class="desc">{{.Description}}</div>{{end}}
+          </td>
+          <td class="code-dim">{{.Mode}}</td>
+          <td class="code-dim">{{.Endpoint}}</td>
+          <td>{{.Expected}}</td>
+          <td class="verdict-cell {{.Verdict}}">
+            {{if eq .Verdict "pass"}}✓ Pass{{else if eq .Verdict "failed"}}✗ Failed{{else if eq .Verdict "skip"}}– Skip{{else}}—{{end}}
+          </td>
+          <td>{{if .Note}}{{.Note}}{{else}}<span class="empty">—</span>{{end}}</td>
+          <td class="code-dim">{{if .DurationMs}}{{.DurationMs}}ms{{end}}</td>
+        </tr>
+        {{end}}
+      </tbody>
+    </table>
+    {{else}}
+    <p class="empty">Belum ada test di chain ini.</p>
+    {{end}}
+  </section>
+  {{end}}
+</body>
+</html>
