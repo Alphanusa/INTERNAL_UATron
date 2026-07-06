@@ -1367,13 +1367,15 @@ func (a *AppService) OpenFileDialog() (string, error) {
 	if app == nil {
 		return "", errors.New("application not running")
 	}
-	d := application.OpenFileDialog().
-		SetTitle("Open uat.yml").
-		AddFilter("UAT scenario (yaml)", "*.yml;*.yaml").
-		AddFilter("All files", "*.*")
-	if w := app.Window.Current(); w != nil {
-		d = d.AttachToWindow(w)
-	}
+	d := app.Dialog.OpenFileWithOptions(&application.OpenFileDialogOptions{
+		Title:          "Open uat.yml",
+		CanChooseFiles: true,
+		Window:         app.Window.Current(),
+		Filters: []application.FileFilter{
+			{DisplayName: "UAT scenario (yaml)", Pattern: "*.yml;*.yaml"},
+			{DisplayName: "All files", Pattern: "*.*"},
+		},
+	})
 	path, err := d.PromptForSingleSelection()
 	if err != nil {
 		return "", err
@@ -1388,13 +1390,15 @@ func (a *AppService) SaveFileDialogAs() (string, error) {
 	if app == nil {
 		return "", errors.New("application not running")
 	}
-	d := application.SaveFileDialog().
-		SetTitle("Save uat.yml as").
-		AddFilter("UAT scenario (yaml)", "*.yml;*.yaml").
-		SetFilename("uat.yml")
-	if w := app.Window.Current(); w != nil {
-		d = d.AttachToWindow(w)
-	}
+	d := app.Dialog.SaveFileWithOptions(&application.SaveFileDialogOptions{
+		Title:                "Save uat.yml as",
+		Filename:             "uat.yml",
+		CanCreateDirectories: true,
+		Window:               app.Window.Current(),
+		Filters: []application.FileFilter{
+			{DisplayName: "UAT scenario (yaml)", Pattern: "*.yml;*.yaml"},
+		},
+	})
 	path, err := d.PromptForSingleSelection()
 	if err != nil {
 		return "", err
