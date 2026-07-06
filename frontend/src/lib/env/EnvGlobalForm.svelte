@@ -115,7 +115,7 @@
 					{:else if in_.type === 'select'}
 						<select
 							id="eg-{name}"
-							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 							value={String(currentValue(name) ?? '')}
 							onchange={(e) =>
 								schedule(name, (e.currentTarget as HTMLSelectElement).value)}
@@ -128,7 +128,7 @@
 						<input
 							id="eg-{name}"
 							type="number"
-							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 							value={Number(currentValue(name) ?? 0)}
 							oninput={(e) => {
 								const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
@@ -139,7 +139,7 @@
 						<input
 							id="eg-{name}"
 							type={inputType(in_.type, reveal)}
-							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+							class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 							value={String(currentValue(name) ?? '')}
 							oninput={(e) =>
 								schedule(name, (e.currentTarget as HTMLInputElement).value)}

@@ -1131,7 +1131,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
-					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-brand)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'log';
@@ -1146,7 +1146,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
-					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-brand)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'lint';
@@ -1272,7 +1272,7 @@
 			>
 				<div class="flex items-center gap-3">
 					<div
-						class="h-9 w-9 rounded-md bg-[var(--color-accent)] grid place-items-center text-white font-mono font-semibold"
+						class="h-9 w-9 rounded-md bg-[var(--color-brand)] grid place-items-center text-white font-mono font-semibold"
 					>
 						UA
 					</div>

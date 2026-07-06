@@ -124,7 +124,7 @@
 					>
 						<span
 							class="h-1.5 w-1.5 rounded-full {e.id === activeId
-								? 'bg-[var(--color-accent)]'
+								? 'bg-[var(--color-brand)]'
 								: 'bg-transparent border border-[var(--color-border)]'}"
 							title={e.id === activeId ? 'Aktif' : ''}
 						></span>
@@ -142,7 +142,7 @@
 						type="text"
 						placeholder="Nama env baru"
 						bind:value={newName}
-						class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 						onkeydown={(e) => {
 							if (e.key === 'Enter') void submitCreate();
 						}}
@@ -169,7 +169,7 @@
 							<input
 								id="rename-input"
 								type="text"
-								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 								bind:value={renameDraft}
 								onblur={submitRename}
 								onkeydown={(e) => {

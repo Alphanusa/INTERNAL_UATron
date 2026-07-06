@@ -52,7 +52,7 @@
 				{:else if in_.type === 'select'}
 					<select
 						id="cp-{name}"
-						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 						value={String(currentValue(name) ?? '')}
 						onchange={(e) => setValue(name, (e.currentTarget as HTMLSelectElement).value)}
 					>
@@ -64,7 +64,7 @@
 					<input
 						id="cp-{name}"
 						type="number"
-						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 						value={Number(currentValue(name) ?? 0)}
 						oninput={(e) => {
 							const v = (e.currentTarget as HTMLInputElement).valueAsNumber;
@@ -75,7 +75,7 @@
 					<input
 						id="cp-{name}"
 						type={inputType(in_.type)}
-						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 						value={String(currentValue(name) ?? '')}
 						oninput={(e) => setValue(name, (e.currentTarget as HTMLInputElement).value)}
 					/>

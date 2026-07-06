@@ -74,7 +74,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>
@@ -112,7 +112,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>
@@ -140,7 +140,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>

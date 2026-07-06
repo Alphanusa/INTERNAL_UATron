@@ -74,7 +74,7 @@
 						>
 							<span
 								class="h-1.5 w-1.5 rounded-full {e.id === activeId
-									? 'bg-[var(--color-accent)]'
+									? 'bg-[var(--color-brand)]'
 									: 'bg-transparent border border-[var(--color-border)]'}"
 							></span>
 							<span>{e.name}</span>
@@ -90,7 +90,7 @@
 			</ul>
 			<div class="border-t border-[var(--color-border)]"></div>
 			<button
-				class="flex w-full items-center gap-1 px-3 py-1.5 text-left text-[11.5px] font-mono text-[var(--color-accent)] hover:bg-[var(--color-surface-alt)]"
+				class="flex w-full items-center gap-1 px-3 py-1.5 text-left text-[11.5px] font-mono text-[var(--color-brand)] hover:bg-[var(--color-surface-alt)]"
 				onclick={() => {
 					onManage();
 					open = false;
