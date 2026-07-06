@@ -175,6 +175,11 @@ export interface SnippetView {
 	created_at: string;
 }
 
+export interface ExportResult {
+	filename: string;
+	content: string;
+}
+
 export interface SessionState {
 	chain_params: Record<number, Record<string, unknown>>;
 	verdicts: Record<number, Record<number, Verdict>>;
@@ -291,6 +296,10 @@ export function InsertSnippet(
 
 export function DeleteSnippet(id: string): $CancellablePromise<void> {
 	return $Call.ByName("main.AppService.DeleteSnippet", id);
+}
+
+export function Export(redact: boolean): $CancellablePromise<ExportResult> {
+	return $Call.ByName("main.AppService.Export", redact);
 }
 
 export function WatchYAML(path: string): $CancellablePromise<void> {

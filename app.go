@@ -16,6 +16,7 @@ import (
 
 	"github.com/alphanusa/uatron/internal/engine"
 	"github.com/alphanusa/uatron/internal/environment"
+	"github.com/alphanusa/uatron/internal/export"
 	"github.com/alphanusa/uatron/internal/model"
 	"github.com/alphanusa/uatron/internal/recent"
 	"github.com/alphanusa/uatron/internal/snippet"
@@ -1232,6 +1233,79 @@ func (a *AppService) InsertSnippet(chainIdx int, snippetID string) *LoadResult {
 // DeleteSnippet removes a snippet from disk. Missing = no error.
 func (a *AppService) DeleteSnippet(id string) error {
 	return snippet.Delete(id)
+}
+
+// --- Export deliverable (Step 14) --------------------------------------
+
+// ExportResult carries the rendered HTML plus a suggested filename
+// so the frontend can trigger a browser download without a native
+// file dialog (Wails v3 alpha's dialogs are still shaky per-platform).
+type ExportResult struct {
+	Filename string `json:"filename"`
+	Content  string `json:"content"`
+}
+
+// Export renders the current session — model + active env values +
+// verdicts + last-run reports — as a self-contained HTML report.
+// redact=true masks any global whose declaration has Sensitive=true.
+func (a *AppService) Export(redact bool) (*ExportResult, error) {
+	a.mu.Lock()
+	defer a.mu.Unlock()
+	if a.doc == nil {
+		return nil, errors.New("no document loaded")
+	}
+	cfg := a.doc.Model()
+	var envName string
+	var envGlobals map[string]any
+	if a.envs != nil {
+		if act := a.envs.Active(); act != nil {
+			envName = act.Name
+			envGlobals = act.Global
+		}
+	}
+	// Convert AppService verdicts to the export shape.
+	verdicts := map[int]map[int]export.VerdictEntry{}
+	for ci, m := range a.verdicts {
+		row := map[int]export.VerdictEntry{}
+		for ti, v := range m {
+			row[ti] = export.VerdictEntry{Value: v.Value, Note: v.Note, At: v.At}
+		}
+		verdicts[ci] = row
+	}
+	html, err := export.Render(cfg, envName, envGlobals, verdicts,
+		a.lastReports, redact)
+	if err != nil {
+		return nil, err
+	}
+	filename := fmt.Sprintf("%s-uat-report-%s.html",
+		sanitizeFilename(cfg.Name),
+		time.Now().UTC().Format("20060102-150405"))
+	return &ExportResult{Filename: filename, Content: html}, nil
+}
+
+// sanitizeFilename keeps ASCII alphanumeric + dash/underscore; every
+// other rune becomes a dash. Empty input → "uat".
+func sanitizeFilename(s string) string {
+	if s == "" {
+		return "uat"
+	}
+	var b strings.Builder
+	for _, r := range s {
+		switch {
+		case r >= 'a' && r <= 'z',
+			r >= 'A' && r <= 'Z',
+			r >= '0' && r <= '9',
+			r == '-', r == '_':
+			b.WriteRune(r)
+		default:
+			b.WriteByte('-')
+		}
+	}
+	out := strings.Trim(b.String(), "-")
+	if out == "" {
+		return "uat"
+	}
+	return out
 }
 
 // isReadOnlyErr recognises the same signals as

@@ -23,6 +23,7 @@
 	import YamlEditor from '$lib/editor/YamlEditor.svelte';
 	import FormEditor from '$lib/editor/FormEditor.svelte';
 	import SnippetPalette from '$lib/snippet/SnippetPalette.svelte';
+	import ExportDialog from '$lib/export/ExportDialog.svelte';
 	import type { ParseError, SnippetView } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
@@ -74,6 +75,9 @@
 	let snippets = $state<SnippetView[]>([]);
 	let showSnippetPalette = $state<boolean>(false);
 	let snippetTargetCI = $state<number>(0);
+
+	// Export dialog state (Step 14).
+	let showExportDialog = $state<boolean>(false);
 
 	let unsubChanged: (() => void) | null = null;
 	let unsubLog: (() => void) | null = null;
@@ -579,6 +583,30 @@
 		}
 	}
 
+	// --- Export (Step 14) ---------------------------------------------
+
+	async function onExport(redact: boolean) {
+		try {
+			const r = await AppService.Export(redact);
+			// Trigger browser download via Blob URL — no native file
+			// dialog needed, works cross-platform under Wails WebKit.
+			const blob = new Blob([r.content], { type: 'text/html' });
+			const url = URL.createObjectURL(blob);
+			const a = document.createElement('a');
+			a.href = url;
+			a.download = r.filename;
+			document.body.appendChild(a);
+			a.click();
+			document.body.removeChild(a);
+			URL.revokeObjectURL(url);
+			showExportDialog = false;
+			saveStatus = 'exported';
+			setTimeout(() => (saveStatus = ''), 1500);
+		} catch (e) {
+			alert(`Export gagal: ${e}`);
+		}
+	}
+
 	// --- Welcome / New / Open ------------------------------------------
 
 	async function openFromWelcome(p: string) {
@@ -753,6 +781,14 @@
 			autosave · cache env
 		</span>
 		<div class="ml-auto flex items-center gap-2">
+			<button
+				class="btn-ghost"
+				onclick={() => (showExportDialog = true)}
+				disabled={!result?.model}
+				title="Export UAT report (HTML)"
+			>
+				Export
+			</button>
 			<EnvSelector
 				envs={session?.envs ?? []}
 				activeId={session?.env_id ?? ''}
@@ -785,6 +821,13 @@
 			onRename={renameEnv}
 			onDelete={deleteEnv}
 			onSetGlobal={setEnvGlobal}
+		/>
+	{/if}
+
+	{#if showExportDialog}
+		<ExportDialog
+			onClose={() => (showExportDialog = false)}
+			{onExport}
 		/>
 	{/if}
 

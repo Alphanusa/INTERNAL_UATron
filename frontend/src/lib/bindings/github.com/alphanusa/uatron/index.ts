@@ -24,4 +24,5 @@ export type {
 	EnvView,
 	RecentFile,
 	SnippetView,
+	ExportResult,
 } from "./appservice.js";
