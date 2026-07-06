@@ -1,5 +1,7 @@
 <script lang="ts">
 	import type { Input } from '$lib/bindings/github.com/alphanusa/uatron';
+	import { Checkbox } from '$lib/components/ui/checkbox/index.js';
+	import * as Select from '$lib/components/ui/select/index.js';
 
 	// Renders one form control per chain-scope param. The parent owns
 	// the value map; we call setValue(name, value) on every input event so
@@ -43,23 +45,30 @@
 					{/if}
 				</label>
 				{#if in_.type === 'boolean'}
-					<input
+					<Checkbox
 						id="cp-{name}"
-						type="checkbox"
 						checked={Boolean(currentValue(name))}
-						oninput={(e) => setValue(name, (e.currentTarget as HTMLInputElement).checked)}
+						onCheckedChange={(v) => setValue(name, Boolean(v))}
 					/>
 				{:else if in_.type === 'select'}
-					<select
-						id="cp-{name}"
-						class="rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12.5px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
+					<Select.Root
+						type="single"
 						value={String(currentValue(name) ?? '')}
-						onchange={(e) => setValue(name, (e.currentTarget as HTMLSelectElement).value)}
+						onValueChange={(v) => setValue(name, v)}
 					>
-						{#each in_.options ?? [] as opt (opt)}
-							<option value={opt}>{opt}</option>
-						{/each}
-					</select>
+						<Select.Trigger
+							id="cp-{name}"
+							size="sm"
+							class="h-auto w-full rounded border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 font-mono text-[12.5px] text-[var(--color-ink)] focus-visible:ring-[var(--color-brand)]"
+						>
+							{String(currentValue(name) ?? '')}
+						</Select.Trigger>
+						<Select.Content>
+							{#each in_.options ?? [] as opt (opt)}
+								<Select.Item value={opt} label={opt}>{opt}</Select.Item>
+							{/each}
+						</Select.Content>
+					</Select.Root>
 				{:else if in_.type === 'number'}
 					<input
 						id="cp-{name}"
