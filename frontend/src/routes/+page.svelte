@@ -38,7 +38,7 @@
 	let watching = $state<boolean>(false);
 
 	// --- Run state ------------------------------------------------------
-	type Mode = 'build' | 'run' | 'preview';
+	type Mode = 'build' | 'run';
 	let mode = $state<Mode>('run');
 	let session = $state<SessionState | null>(null);
 	// reports keyed by [ci][ti] — mirrors engine's index scheme.
@@ -50,7 +50,7 @@
 
 	// Drawer + tabs.
 	let drawerOpen = $state<boolean>(true);
-	let activeTab = $state<'log' | 'lint' | 'source' | 'error'>('lint');
+	let activeTab = $state<'log' | 'lint' | 'error'>('lint');
 
 	// Env manager modal.
 	let showEnvManager = $state<boolean>(false);
@@ -811,10 +811,6 @@
 					void refreshSession();
 				}}>Run</button
 			>
-			<button
-				class={mode === 'preview' ? 'mode-toggle-btn-active' : 'mode-toggle-btn'}
-				onclick={() => (mode = 'preview')}>Preview</button
-			>
 		</div>
 		{#if session?.dirty}
 			<span
@@ -956,10 +952,6 @@
 					<p class="text-[12px] font-medium text-[var(--color-fail)]">Call gagal</p>
 					<pre class="mt-2 text-[11.5px] font-mono whitespace-pre-wrap">{callError}</pre>
 				</div>
-			</div>
-		{:else if mode === 'preview'}
-			<div class="h-full overflow-auto">
-				<Preview model={previewModel} />
 			</div>
 		{:else if mode === 'build'}
 			<div
@@ -1118,18 +1110,6 @@
 					>
 				{/if}
 			</button>
-			<button
-				class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
-				'source'
-					? 'bg-[var(--color-surface)] text-[var(--color-ink)] border border-[var(--color-border)]'
-					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
-				onclick={() => {
-					activeTab = 'source';
-					drawerOpen = true;
-				}}
-			>
-				Source
-			</button>
 			{#if hasError}
 				<button
 					class="rounded px-2 py-1 text-[11.5px] font-mono uppercase tracking-wider {activeTab ===
@@ -1195,15 +1175,6 @@
 							</ul>
 						{:else if result && !result.error}
 							<p class="text-[12px] text-[var(--color-dim)]">Tidak ada issue.</p>
-						{:else}
-							<p class="text-[12px] text-[var(--color-faint)]">—</p>
-						{/if}
-					</div>
-				{:else if activeTab === 'source'}
-					<div class="h-full overflow-auto p-3">
-						{#if result?.source}
-							<pre
-								class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 text-[11px] font-mono whitespace-pre-wrap">{result.source}</pre>
 						{:else}
 							<p class="text-[12px] text-[var(--color-faint)]">—</p>
 						{/if}
