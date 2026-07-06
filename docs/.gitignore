@@ -1,0 +1,4 @@
+
+# UATron env cache — diabaikan otomatis, JANGAN commit rahasia
+.*.uatrun
+.*.uatrun-active
