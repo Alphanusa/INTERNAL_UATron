@@ -1,5 +1,7 @@
 .task
 bin
+node_modules
+package-lock.json
 frontend/dist
 frontend/node_modules
 build/linux/appimage/build
