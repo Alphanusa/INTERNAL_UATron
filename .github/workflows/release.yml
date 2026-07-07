@@ -55,10 +55,9 @@ jobs:
             goos: windows
             goarch: arm64
             label: arm64
-          - runner: windows-latest
-            goos: windows
-            goarch: '386'
-            label: x86
+          # Windows x86 (386) is disabled: Wails v3 alpha has a 32-bit int
+          # overflow in pkg/updater/extract.go (maxArchiveTotalSize = 2 GiB
+          # doesn't fit in int32). Re-enable once upstream fixes it.
           - runner: ubuntu-latest
             goos: linux
             goarch: amd64
@@ -88,6 +87,26 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package.json
 
+      # Linux dev libs must be present BEFORE `go install` for wails3 CLI —
+      # the CLI links to gtk4/webkitgtk-6.0 via cgo.
+      - name: Install Linux build dependencies
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-4-dev \
+            libwebkitgtk-6.0-dev \
+            pkg-config \
+            build-essential \
+            file \
+            wget \
+            zip
+          # Ubuntu 24.04 renamed libfuse2 to libfuse2t64; try both.
+          sudo apt-get install -y libfuse2t64 \
+            || sudo apt-get install -y libfuse2
+
       - name: Install wails3 CLI
         shell: bash
         run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
@@ -99,24 +118,6 @@ jobs:
           repo-token: ${{ secrets.GITHUB_TOKEN }}
 
       # -------- Linux build (AppImage) --------
-      - name: Install Linux build dependencies
-        if: matrix.goos == 'linux'
-        shell: bash
-        run: |
-          set -euxo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            libgtk-3-dev \
-            pkg-config \
-            build-essential \
-            libfuse2 \
-            file \
-            wget \
-            zip
-          # Prefer webkit2gtk 4.1; fall back to 4.0 if the 4.1 package isn't available.
-          sudo apt-get install -y libwebkit2gtk-4.1-dev \
-            || sudo apt-get install -y libwebkit2gtk-4.0-dev
-
       - name: Build & package AppImage
         if: matrix.goos == 'linux'
         shell: bash
@@ -176,6 +177,9 @@ jobs:
           CGO_ENABLED: '0'
         run: |
           task windows:create:nsis:installer ARCH=${{ matrix.goarch }} CGO_ENABLED=0
+          Write-Host "--- bin/ ---"
+          Get-ChildItem bin
+          Write-Host "--- build/windows/nsis/ ---"
           Get-ChildItem build/windows/nsis
 
       - name: Zip Windows artifact
@@ -189,13 +193,18 @@ jobs:
           if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
           New-Item -ItemType Directory -Path $stagingDir | Out-Null
           Copy-Item -Path "bin/uatron.exe" -Destination $stagingDir
-          $installer = Get-ChildItem -Path "build/windows/nsis" -Filter "*.exe" -File `
-            | Where-Object { $_.Name -notlike "wails_*" -and $_.Name -notlike "MicrosoftEdgeWebview2Setup*" } `
+          # NSIS writes the installer to bin/ as uatron-<arch>-installer.exe
+          # (search both bin/ and build/windows/nsis/ to be robust to template changes).
+          $installer = @("bin", "build/windows/nsis") `
+            | Where-Object { Test-Path $_ } `
+            | ForEach-Object { Get-ChildItem -Path $_ -Filter "*installer*.exe" -File } `
+            | Where-Object { $_.Name -notlike "wails_*" -and $_.Name -notlike "MicrosoftEdgeWebview2Setup*" -and $_.Name -ne "uatron.exe" } `
             | Select-Object -First 1
           if ($null -eq $installer) {
-            Write-Error "No NSIS installer .exe found under build/windows/nsis"
+            Write-Error "No NSIS installer .exe found under bin/ or build/windows/nsis/"
             exit 1
           }
+          Write-Host "Found installer: $($installer.FullName)"
           Copy-Item -Path $installer.FullName -Destination (Join-Path $stagingDir "uatron-installer.exe")
           $zipPath = Join-Path "bin" $zipName
           if (-not (Test-Path "bin")) { New-Item -ItemType Directory -Path "bin" | Out-Null }
