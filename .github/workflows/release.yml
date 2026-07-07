@@ -182,19 +182,17 @@ jobs:
           Write-Host "--- build/windows/nsis/ ---"
           Get-ChildItem build/windows/nsis
 
-      - name: Zip Windows artifact
+      - name: Zip Windows artifacts (portable + installer separately)
         if: matrix.goos == 'windows'
         shell: pwsh
         run: |
           $tag = $env:TAG
           $label = "${{ matrix.label }}"
-          $zipName = "uatron-$tag-windows-$label.zip"
-          $stagingDir = Join-Path $env:RUNNER_TEMP "zip-staging"
-          if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
-          New-Item -ItemType Directory -Path $stagingDir | Out-Null
-          Copy-Item -Path "bin/uatron.exe" -Destination $stagingDir
-          # NSIS writes the installer to bin/ as uatron-<arch>-installer.exe
-          # (search both bin/ and build/windows/nsis/ to be robust to template changes).
+          $portableZip = Join-Path "bin" "uatron-$tag-windows-$label-portable.zip"
+          $installerZip = Join-Path "bin" "uatron-$tag-windows-$label-installer.zip"
+
+          # Locate installer output: NSIS template writes it to bin/uatron-<arch>-installer.exe.
+          # Search both bin/ and build/windows/nsis/ to be robust to template changes.
           $installer = @("bin", "build/windows/nsis") `
             | Where-Object { Test-Path $_ } `
             | ForEach-Object { Get-ChildItem -Path $_ -Filter "*installer*.exe" -File } `
@@ -205,17 +203,30 @@ jobs:
             exit 1
           }
           Write-Host "Found installer: $($installer.FullName)"
-          Copy-Item -Path $installer.FullName -Destination (Join-Path $stagingDir "uatron-installer.exe")
-          $zipPath = Join-Path "bin" $zipName
-          if (-not (Test-Path "bin")) { New-Item -ItemType Directory -Path "bin" | Out-Null }
-          Compress-Archive -Path "$stagingDir/*" -DestinationPath $zipPath -Force
-          Get-ChildItem bin
+
+          # Stage each zip in its own directory so Compress-Archive picks up
+          # only the file we intend to ship.
+          $portableStage = Join-Path $env:RUNNER_TEMP "zip-portable"
+          $installerStage = Join-Path $env:RUNNER_TEMP "zip-installer"
+          foreach ($d in @($portableStage, $installerStage)) {
+            if (Test-Path $d) { Remove-Item -Recurse -Force $d }
+            New-Item -ItemType Directory -Path $d | Out-Null
+          }
+          Copy-Item -Path "bin/uatron.exe" -Destination $portableStage
+          Copy-Item -Path $installer.FullName -Destination (Join-Path $installerStage "uatron-installer.exe")
+
+          Compress-Archive -Path "$portableStage/*" -DestinationPath $portableZip -Force
+          Compress-Archive -Path "$installerStage/*" -DestinationPath $installerZip -Force
+
+          Get-ChildItem bin -Filter "uatron-*.zip"
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
           name: zip-${{ matrix.goos }}-${{ matrix.label }}
-          path: bin/uatron-*-${{ matrix.goos }}-${{ matrix.label }}.zip
+          # Windows produces two zips (-portable, -installer); Linux produces
+          # one. The trailing wildcard matches both shapes.
+          path: bin/uatron-*-${{ matrix.goos }}-${{ matrix.label }}*.zip
           if-no-files-found: error
           retention-days: 7
 
