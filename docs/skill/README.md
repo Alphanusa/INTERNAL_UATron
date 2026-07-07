@@ -1,4 +1,18 @@
-# `scripts/` — Utilitas UATron
+# `docs/skill/` — Toolkit untuk project user
+
+Isi folder ini **bukan** kode aplikasi UATron. Ini artefak yang di-**copy ke
+project user** supaya AI assistant bisa membantu menulis `uat.yml` dan supaya
+CI / pre-commit bisa memvalidasinya tanpa membuka aplikasi.
+
+| File | Salin ke | Fungsi |
+| --- | --- | --- |
+| [`SKILL.md`](SKILL.md) | `<project>/SKILL.md` (root) | Instruksi untuk AI assistant tentang skema, aturan, dan contoh `uat.yml`. |
+| [`validate-uat.js`](validate-uat.js) | `<project>/scripts/validate-uat.js` | Validator standalone Node.js untuk `uat.yml`. |
+
+Setelah disalin, path yang muncul di dokumen ini (mis. `scripts/validate-uat.js`)
+adalah path **relatif ke project user**, bukan ke repo UATron.
+
+---
 
 ## `validate-uat.js`
 

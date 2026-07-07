@@ -492,8 +492,10 @@ Contoh lengkap yang menutup mayoritas pola ada di
 
 ## Validasi lokal
 
-Sertakan script Node.js `scripts/validate-uat.js` untuk memvalidasi `uat.yml`
-tanpa membuka aplikasi (berguna di CI / pre-commit).
+Sertakan script Node.js untuk memvalidasi `uat.yml` tanpa membuka aplikasi
+(berguna di CI / pre-commit). File-nya ada di
+[`docs/skill/validate-uat.js`](docs/skill/validate-uat.js) — salin ke project
+Anda (mis. `scripts/validate-uat.js`).
 
 ```powershell
 # Instal parser YAML sekali saja
@@ -514,26 +516,30 @@ Yang divalidasi:
 - `type: select` punya `options`.
 - Duplikasi `id` di antar-test.
 
-Detail flag: `node scripts\validate-uat.js --help`.
+Detail flag & integrasi CI: [`docs/skill/README.md`](docs/skill/README.md).
 
 ---
 
 ## SKILL.md untuk proyek Anda
 
 Kalau tim Anda memakai AI assistant (Claude Code / Copilot / dll.) untuk
-membantu menulis `uat.yml`, salin file **[`SKILL.md`](SKILL.md)** ke root
-project Anda. File itu berisi ringkasan aturan skema, contoh yang siap disalin,
-dan daftar pantangan — supaya AI menghasilkan yaml yang sesuai konvensi UATron
-sejak awal.
+membantu menulis `uat.yml`, salin file
+**[`docs/skill/SKILL.md`](docs/skill/SKILL.md)** ke root project Anda dengan
+nama `SKILL.md`. File itu berisi ringkasan aturan skema, contoh yang siap
+disalin, dan daftar pantangan — supaya AI menghasilkan yaml yang sesuai
+konvensi UATron sejak awal.
 
-Cukup taruh `SKILL.md` di root repo yang berisi `uat.yml`. AI yang mendukung
-skill discovery akan otomatis memuatnya saat kamu meminta "buatkan uat.yml
-untuk endpoint login".
+AI yang mendukung skill discovery akan otomatis memuatnya saat kamu meminta
+"buatkan uat.yml untuk endpoint login".
 
 Skill ini juga menangani **project kosong**: kalau di repo Anda belum ada
 `uat.yml` sama sekali, `SKILL.md` berisi skeleton minimum yang siap di-scaffold
 AI setelah Anda mengonfirmasi endpoint / command apa yang mau dites. Anda tidak
 perlu menyiapkan file kosong dulu.
+
+> **Ringkasan copy-paste ke project Anda:**
+> - `docs/skill/SKILL.md` → `<project>/SKILL.md`
+> - `docs/skill/validate-uat.js` → `<project>/scripts/validate-uat.js`
 
 ---
 

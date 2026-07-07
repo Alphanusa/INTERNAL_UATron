@@ -76,9 +76,10 @@ mengonfirmasi kebutuhannya.
 
 ### Kalau project belum punya validator juga
 
-Sarankan user menyalin `scripts/validate-uat.js` dari repo UATron dan
-menjalankan `npm install --save-dev js-yaml`. Ini opsional — validator
-resmi dijalankan aplikasi UATron sendiri saat file dibuka.
+Sarankan user menyalin `docs/skill/validate-uat.js` dari repo UATron ke
+`scripts/validate-uat.js` di project mereka, lalu menjalankan
+`npm install --save-dev js-yaml`. Ini opsional — validator resmi dijalankan
+aplikasi UATron sendiri saat file dibuka.
 
 ### Kalau user meminta test tapi belum ada endpoint / command konkret
 
