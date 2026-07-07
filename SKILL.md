@@ -26,6 +26,68 @@ Ikuti aturan di bawah persis. Kalau ragu, tanyakan.
 
 ---
 
+## 0. Kalau `uat.yml` belum ada di project
+
+Sering kali file ini di-copy ke project yang **belum punya** `uat.yml`. Kalau
+user meminta bantuan menulis test UAT tapi file belum ada:
+
+1. **Konfirmasi dulu** — apa yang mau dites (endpoint apa? command apa?),
+   apakah butuh chain berbeda (mis. "auth + billing"), dan kredensial /
+   `base_url` mana yang bakal dipakai. Jangan asal ngarang skenario.
+2. **Buat file `uat.yml` di root repo** (sejajar dengan `SKILL.md`), bukan di
+   subfolder — UATron mengharapkan satu file definisi per project.
+3. **Mulai dari skeleton minimum** di bawah, lalu isi sesuai jawaban user.
+   Jangan langsung tuang 5 chain — mulai kecil, tambah bertahap.
+
+### Skeleton minimum (drop-in)
+
+```yaml
+version: "1"
+name: "<Nama proyek UAT>"
+
+config:
+  http:
+    timeout: 30s
+  global:
+    base_url:
+      type: text
+      default: "https://api-staging.example.com"
+      description: "Base URL API target"
+
+chains:
+  - name: "<Nama chain pertama>"
+    tests:
+      - id: TC-001
+        name: "<Judul test pertama>"
+        module: "smoke"
+        description: |
+          <Deskripsi singkat untuk tester.>
+        expected: |
+          <Kriteria yang bakal dilihat tester untuk menilai Pass.>
+        mode: http
+        http:
+          method: GET
+          url: "${global.base_url}/health"
+```
+
+Skeleton ini sudah valid untuk validator (`node scripts/validate-uat.js
+uat.yml`). Tambahkan chain / test / `global` lain setelah user
+mengonfirmasi kebutuhannya.
+
+### Kalau project belum punya validator juga
+
+Sarankan user menyalin `scripts/validate-uat.js` dari repo UATron dan
+menjalankan `npm install --save-dev js-yaml`. Ini opsional — validator
+resmi dijalankan aplikasi UATron sendiri saat file dibuka.
+
+### Kalau user meminta test tapi belum ada endpoint / command konkret
+
+Jangan bikin placeholder yang terlihat "seperti nyata" (`https://example.com/users`).
+Tanya dulu endpoint konkretnya, atau tulis TODO eksplisit di `description:` dan
+`url:` supaya tester tak salah kira sudah selesai.
+
+---
+
 ## 1. Aturan yang tidak boleh dilanggar
 
 1. **Block-style only.** JANGAN gunakan flow YAML (`[..]`, `{..}` inline).

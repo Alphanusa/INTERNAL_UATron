@@ -530,6 +530,11 @@ Cukup taruh `SKILL.md` di root repo yang berisi `uat.yml`. AI yang mendukung
 skill discovery akan otomatis memuatnya saat kamu meminta "buatkan uat.yml
 untuk endpoint login".
 
+Skill ini juga menangani **project kosong**: kalau di repo Anda belum ada
+`uat.yml` sama sekali, `SKILL.md` berisi skeleton minimum yang siap di-scaffold
+AI setelah Anda mengonfirmasi endpoint / command apa yang mau dites. Anda tidak
+perlu menyiapkan file kosong dulu.
+
 ---
 
 ## Untuk kontributor (dev)
