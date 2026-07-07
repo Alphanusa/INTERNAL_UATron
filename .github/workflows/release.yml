@@ -1,0 +1,242 @@
+name: Release
+
+on:
+  push:
+    branches: [master, dev]
+  workflow_dispatch:
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+
+jobs:
+  version:
+    name: Compute version tag
+    runs-on: ubuntu-latest
+    outputs:
+      tag: ${{ steps.compute.outputs.tag }}
+      prerelease: ${{ steps.compute.outputs.prerelease }}
+    steps:
+      - name: Compute tag
+        id: compute
+        shell: bash
+        run: |
+          set -euo pipefail
+          YEAR_MONTH=$(date -u +%Y.%m)
+          BUILD="${{ github.run_number }}"
+          REF_NAME="${{ github.ref_name }}"
+          if [[ "$REF_NAME" == "master" ]]; then
+            SUFFIX=""
+            PRE="false"
+          else
+            SUFFIX="b"
+            PRE="true"
+          fi
+          TAG="v${YEAR_MONTH}.${BUILD}${SUFFIX}"
+          echo "tag=$TAG" >> "$GITHUB_OUTPUT"
+          echo "prerelease=$PRE" >> "$GITHUB_OUTPUT"
+          echo "Ref: $REF_NAME  Tag: $TAG  Prerelease: $PRE"
+
+  build:
+    name: Build ${{ matrix.goos }}/${{ matrix.label }}
+    needs: version
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: windows-latest
+            goos: windows
+            goarch: amd64
+            label: x64
+          - runner: windows-latest
+            goos: windows
+            goarch: arm64
+            label: arm64
+          - runner: windows-latest
+            goos: windows
+            goarch: '386'
+            label: x86
+          - runner: ubuntu-latest
+            goos: linux
+            goarch: amd64
+            label: x64
+          - runner: ubuntu-24.04-arm
+            goos: linux
+            goarch: arm64
+            label: arm64
+    runs-on: ${{ matrix.runner }}
+    env:
+      TAG: ${{ needs.version.outputs.tag }}
+      WAILS_VERSION: v3.0.0-alpha2.111
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Setup Go
+        uses: actions/setup-go@v5
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - name: Setup Node
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+          cache: npm
+          cache-dependency-path: frontend/package.json
+
+      - name: Install wails3 CLI
+        shell: bash
+        run: go install github.com/wailsapp/wails/v3/cmd/wails3@${WAILS_VERSION}
+
+      - name: Install Task
+        uses: arduino/setup-task@v2
+        with:
+          version: 3.x
+          repo-token: ${{ secrets.GITHUB_TOKEN }}
+
+      # -------- Linux build (AppImage) --------
+      - name: Install Linux build dependencies
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          sudo apt-get update
+          sudo apt-get install -y \
+            libgtk-3-dev \
+            pkg-config \
+            build-essential \
+            libfuse2 \
+            file \
+            wget \
+            zip
+          # Prefer webkit2gtk 4.1; fall back to 4.0 if the 4.1 package isn't available.
+          sudo apt-get install -y libwebkit2gtk-4.1-dev \
+            || sudo apt-get install -y libwebkit2gtk-4.0-dev
+
+      - name: Build & package AppImage
+        if: matrix.goos == 'linux'
+        shell: bash
+        env:
+          GOOS: linux
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '1'
+        run: |
+          set -euxo pipefail
+          task linux:create:appimage ARCH=${{ matrix.goarch }}
+          ls -la bin
+
+      - name: Zip Linux artifact
+        if: matrix.goos == 'linux'
+        shell: bash
+        run: |
+          set -euxo pipefail
+          cd bin
+          APPIMAGE=$(ls *.AppImage | head -n 1)
+          if [[ -z "$APPIMAGE" ]]; then
+            echo "No AppImage found in bin/" >&2
+            exit 1
+          fi
+          ZIP="uatron-${TAG}-linux-${{ matrix.label }}.zip"
+          zip -j "$ZIP" "$APPIMAGE"
+          ls -la "$ZIP"
+
+      # -------- Windows build (binary + NSIS installer) --------
+      - name: Install NSIS
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          choco install nsis -y --no-progress
+          # Refresh PATH so subsequent steps see makensis.
+          $nsisPath = "C:\Program Files (x86)\NSIS"
+          if (Test-Path $nsisPath) {
+            echo "$nsisPath" | Out-File -FilePath $env:GITHUB_PATH -Append -Encoding utf8
+          }
+
+      - name: Build Windows binary
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          task windows:build ARCH=${{ matrix.goarch }} CGO_ENABLED=0
+          Get-ChildItem bin
+
+      - name: Build Windows NSIS installer
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        env:
+          GOOS: windows
+          GOARCH: ${{ matrix.goarch }}
+          CGO_ENABLED: '0'
+        run: |
+          task windows:create:nsis:installer ARCH=${{ matrix.goarch }} CGO_ENABLED=0
+          Get-ChildItem build/windows/nsis
+
+      - name: Zip Windows artifact
+        if: matrix.goos == 'windows'
+        shell: pwsh
+        run: |
+          $tag = $env:TAG
+          $label = "${{ matrix.label }}"
+          $zipName = "uatron-$tag-windows-$label.zip"
+          $stagingDir = Join-Path $env:RUNNER_TEMP "zip-staging"
+          if (Test-Path $stagingDir) { Remove-Item -Recurse -Force $stagingDir }
+          New-Item -ItemType Directory -Path $stagingDir | Out-Null
+          Copy-Item -Path "bin/uatron.exe" -Destination $stagingDir
+          $installer = Get-ChildItem -Path "build/windows/nsis" -Filter "*.exe" -File `
+            | Where-Object { $_.Name -notlike "wails_*" -and $_.Name -notlike "MicrosoftEdgeWebview2Setup*" } `
+            | Select-Object -First 1
+          if ($null -eq $installer) {
+            Write-Error "No NSIS installer .exe found under build/windows/nsis"
+            exit 1
+          }
+          Copy-Item -Path $installer.FullName -Destination (Join-Path $stagingDir "uatron-installer.exe")
+          $zipPath = Join-Path "bin" $zipName
+          if (-not (Test-Path "bin")) { New-Item -ItemType Directory -Path "bin" | Out-Null }
+          Compress-Archive -Path "$stagingDir/*" -DestinationPath $zipPath -Force
+          Get-ChildItem bin
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: zip-${{ matrix.goos }}-${{ matrix.label }}
+          path: bin/uatron-*-${{ matrix.goos }}-${{ matrix.label }}.zip
+          if-no-files-found: error
+          retention-days: 7
+
+  release:
+    name: Publish release
+    needs: [version, build]
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Download all zip artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          pattern: zip-*
+          merge-multiple: true
+
+      - name: List artifacts
+        shell: bash
+        run: ls -la dist
+
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: ${{ needs.version.outputs.tag }}
+          name: ${{ needs.version.outputs.tag }}
+          prerelease: ${{ needs.version.outputs.prerelease == 'true' }}
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: dist/*.zip
