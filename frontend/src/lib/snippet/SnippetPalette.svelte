@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { SnippetView } from '$lib/bindings/github.com/alphanusa/uatron';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
 
 	// Modal palette showing saved snippets. Parent controls the snippet
 	// list + mutations; palette is pure display + callback surface.
@@ -21,47 +22,48 @@
 		const pad = (n: number) => String(n).padStart(2, '0');
 		return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
 	}
+
+	let open = $state(true);
+
+	function handleOpenChange(v: boolean) {
+		if (!v) {
+			open = false;
+			onClose();
+		}
+	}
 </script>
 
-<div
-	class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-	role="dialog"
-	aria-modal="true"
-	tabindex="-1"
-	onclick={(e) => {
-		if (e.currentTarget === e.target) onClose();
-	}}
-	onkeydown={(e) => {
-		if (e.key === 'Escape') onClose();
-	}}
->
-	<div
-		class="w-[540px] max-w-full h-[480px] max-h-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl flex flex-col overflow-hidden"
+<Dialog.Root bind:open onOpenChange={handleOpenChange}>
+	<Dialog.Content
+		class="flex h-[480px] max-h-full w-[540px] max-w-full flex-col overflow-hidden p-0 sm:max-w-[540px]"
+		showCloseButton={false}
 	>
-		<header
-			class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-3 shrink-0"
+		<Dialog.Header
+			class="flex flex-row items-center gap-2 border-b border-[var(--color-border)] px-4 py-3"
 		>
 			<span class="pv-eyebrow">Snippet Palette</span>
-			<span class="ml-auto text-[11.5px] font-mono text-[var(--color-faint)]"
+			<Dialog.Title class="sr-only">Snippet Palette</Dialog.Title>
+			<Dialog.Description class="sr-only">Sisipkan snippet ke chain aktif.</Dialog.Description>
+			<span class="ml-auto font-mono text-[11.5px] text-[var(--color-faint)]"
 				>{snippets.length} snippet</span
 			>
-			<button class="btn-ghost" onclick={onClose} title="Tutup">×</button>
-		</header>
+			<button class="btn-ghost" onclick={() => handleOpenChange(false)} title="Tutup">×</button>
+		</Dialog.Header>
 
-		<div class="flex-1 min-h-0 overflow-auto p-3 space-y-2">
+		<div class="min-h-0 flex-1 space-y-2 overflow-auto p-3">
 			{#if !snippets.length}
-				<p class="text-[13px] text-[var(--color-faint)] text-center pt-8">
+				<p class="pt-8 text-center text-[13px] text-[var(--color-faint)]">
 					Belum ada snippet. Simpan test lewat tombol <strong>Save snippet</strong> di Form
 					editor.
 				</p>
 			{:else}
 				{#each snippets as s (s.id)}
 					<div
-						class="rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5 space-y-1"
+						class="space-y-1 rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-2.5"
 					>
 						<div class="flex items-center gap-2">
 							<span class="text-[13px] font-semibold">{s.name}</span>
-							<span class="ml-auto text-[10.5px] font-mono text-[var(--color-faint)]"
+							<span class="ml-auto font-mono text-[10.5px] text-[var(--color-faint)]"
 								>{fmtDate(s.created_at)}</span
 							>
 						</div>
@@ -80,5 +82,5 @@
 				{/each}
 			{/if}
 		</div>
-	</div>
-</div>
+	</Dialog.Content>
+</Dialog.Root>

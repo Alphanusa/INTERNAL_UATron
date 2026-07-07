@@ -5,6 +5,7 @@
 		headerValuesFor,
 		COMMON_ENV_KEYS,
 	} from './comboboxSuggestions';
+	import * as Select from '$lib/components/ui/select/index.js';
 
 	// Single-test editor block — used inside the FormEditor's long
 	// scroll. Owns its own dirty/debounce state so multiple test blocks
@@ -431,17 +432,24 @@
 							for="fm-{ci}-{ti}-method"
 							class="fe-label">Method</label
 						>
-						<select
-							id="fm-{ci}-{ti}-method"
-							class="fe-input"
+						<Select.Root
+							type="single"
 							value={String(currentValue('http.method', 'GET'))}
-							onchange={(e) =>
-								schedule('http.method', (e.currentTarget as HTMLSelectElement).value)}
+							onValueChange={(v) => schedule('http.method', v)}
 						>
-							{#each HTTP_METHODS as m (m)}
-								<option value={m}>{m}</option>
-							{/each}
-						</select>
+							<Select.Trigger
+								id="fm-{ci}-{ti}-method"
+								size="sm"
+								class="h-auto w-full rounded border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 font-mono text-[12px] text-[var(--color-ink)] focus-visible:ring-[var(--color-brand)]"
+							>
+								{String(currentValue('http.method', 'GET'))}
+							</Select.Trigger>
+							<Select.Content>
+								{#each HTTP_METHODS as m (m)}
+									<Select.Item value={m} label={m}>{m}</Select.Item>
+								{/each}
+							</Select.Content>
+						</Select.Root>
 
 						<label
 							for="fm-{ci}-{ti}-url"
@@ -624,20 +632,23 @@
 										(e.currentTarget as HTMLInputElement).value.trim(),
 									)}
 							/>
-							<select
-								class="fe-input"
+							<Select.Root
+								type="single"
 								value={row.type}
-								onchange={(e) =>
-									setParamField(
-										row.name,
-										'type',
-										(e.currentTarget as HTMLSelectElement).value,
-									)}
+								onValueChange={(v) => setParamField(row.name, 'type', v)}
 							>
-								{#each PARAM_TYPES as t (t)}
-									<option value={t}>{t}</option>
-								{/each}
-							</select>
+								<Select.Trigger
+									size="sm"
+									class="h-auto w-full rounded border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 font-mono text-[12px] text-[var(--color-ink)] focus-visible:ring-[var(--color-brand)]"
+								>
+									{row.type}
+								</Select.Trigger>
+								<Select.Content>
+									{#each PARAM_TYPES as t (t)}
+										<Select.Item value={t} label={t}>{t}</Select.Item>
+									{/each}
+								</Select.Content>
+							</Select.Root>
 							<input
 								type="text"
 								placeholder="default"

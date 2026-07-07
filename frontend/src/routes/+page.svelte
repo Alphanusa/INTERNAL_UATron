@@ -25,6 +25,7 @@
 	import SnippetPalette from '$lib/snippet/SnippetPalette.svelte';
 	import ExportDialog from '$lib/export/ExportDialog.svelte';
 	import Splitter from '$lib/layout/Splitter.svelte';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
 	import type { ParseError, SnippetView } from '$lib/bindings/github.com/alphanusa/uatron';
 
 	// --- Load / watcher state (shared with Preview) ---------------------
@@ -1131,7 +1132,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'log'
-					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-brand)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'log';
@@ -1146,7 +1147,7 @@
 			<button
 				class="rounded px-1.5 py-0.5 text-[10.5px] font-mono uppercase tracking-wider {activeTab ===
 				'lint'
-					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-accent)] font-semibold'
+					? 'bg-[var(--color-accent-bg)] text-[var(--color-accent-deep)] border border-[var(--color-brand)] font-semibold'
 					: 'text-[var(--color-dim)] hover:text-[var(--color-ink)]'}"
 				onclick={() => {
 					activeTab = 'lint';
@@ -1252,58 +1253,41 @@
 		{/if}
 	</section>
 
-	{#if showAbout}
-		<div
-			class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-6"
-			role="dialog"
-			aria-modal="true"
-			tabindex="-1"
-			onclick={() => (showAbout = false)}
-			onkeydown={(e) => {
-				if (e.key === 'Escape') showAbout = false;
-			}}
-		>
-			<!-- svelte-ignore a11y_click_events_have_key_events -->
-			<!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-			<div
-				class="w-[480px] max-w-full rounded-md border border-[var(--color-border)] bg-[var(--color-surface)] p-6 space-y-3"
-				role="document"
-				onclick={(e) => e.stopPropagation()}
-			>
-				<div class="flex items-center gap-3">
-					<div
-						class="h-9 w-9 rounded-md bg-[var(--color-accent)] grid place-items-center text-white font-mono font-semibold"
-					>
-						UA
-					</div>
-					<div>
-						<p class="text-[16px] font-semibold">UATron</p>
-						<p class="text-[11.5px] text-[var(--color-dim)]">
-							UAT orchestration untuk tester manusia
-						</p>
-					</div>
+	<Dialog.Root bind:open={showAbout}>
+		<Dialog.Content class="space-y-3 p-6 sm:max-w-[480px]">
+			<Dialog.Header class="flex flex-row items-center gap-3">
+				<div
+					class="grid h-9 w-9 place-items-center rounded-md bg-[var(--color-brand)] font-mono font-semibold text-white"
+				>
+					UA
 				</div>
-				<p class="text-[12.5px] text-[var(--color-dim)] leading-relaxed">
-					Skenario acceptance test yang mencampur perintah <code class="font-mono">command</code>
-					dan panggilan <code class="font-mono">http</code>, dinilai sendiri oleh tester
-					(Pass / Failed / Skip).
-				</p>
-				<dl class="text-[11.5px] font-mono grid grid-cols-[80px_1fr] gap-y-1">
-					<dt class="text-[var(--color-faint)]">backend</dt>
-					<dd class={backendOk ? 'text-[var(--color-pass)]' : 'text-[var(--color-fail)]'}>
-						{backend}
-					</dd>
-					<dt class="text-[var(--color-faint)]">zoom</dt>
-					<dd>{Math.round(zoom * 100)}%</dd>
-					{#if session?.env_name}
-						<dt class="text-[var(--color-faint)]">env</dt>
-						<dd>{session.env_name}</dd>
-					{/if}
-				</dl>
-				<div class="flex justify-end pt-2">
-					<button class="btn-ghost" onclick={() => (showAbout = false)}>Tutup</button>
+				<div>
+					<Dialog.Title class="text-[16px] font-semibold">UATron</Dialog.Title>
+					<Dialog.Description class="text-[11.5px] text-[var(--color-dim)]">
+						UAT orchestration untuk tester manusia
+					</Dialog.Description>
 				</div>
-			</div>
-		</div>
-	{/if}
+			</Dialog.Header>
+			<p class="text-[12.5px] leading-relaxed text-[var(--color-dim)]">
+				Skenario acceptance test yang mencampur perintah <code class="font-mono">command</code>
+				dan panggilan <code class="font-mono">http</code>, dinilai sendiri oleh tester (Pass /
+				Failed / Skip).
+			</p>
+			<dl class="grid grid-cols-[80px_1fr] gap-y-1 font-mono text-[11.5px]">
+				<dt class="text-[var(--color-faint)]">backend</dt>
+				<dd class={backendOk ? 'text-[var(--color-pass)]' : 'text-[var(--color-fail)]'}>
+					{backend}
+				</dd>
+				<dt class="text-[var(--color-faint)]">zoom</dt>
+				<dd>{Math.round(zoom * 100)}%</dd>
+				{#if session?.env_name}
+					<dt class="text-[var(--color-faint)]">env</dt>
+					<dd>{session.env_name}</dd>
+				{/if}
+			</dl>
+			<Dialog.Footer class="justify-end pt-2">
+				<button class="btn-ghost" onclick={() => (showAbout = false)}>Tutup</button>
+			</Dialog.Footer>
+		</Dialog.Content>
+	</Dialog.Root>
 </div>

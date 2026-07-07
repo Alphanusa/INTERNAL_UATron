@@ -2,6 +2,7 @@
 	import type { EnvView, Input } from '$lib/bindings/github.com/alphanusa/uatron';
 	import EnvGlobalForm from './EnvGlobalForm.svelte';
 	import { envDriftCount } from './envDrift';
+	import * as Dialog from '$lib/components/ui/dialog/index.js';
 
 	// Modal for managing environments. Parent supplies the list and
 	// active id; every mutation goes through a callback so the parent
@@ -83,32 +84,35 @@
 			alert(String(e));
 		}
 	}
+
+	let open = $state(true);
+
+	function handleOpenChange(v: boolean) {
+		if (!v) {
+			open = false;
+			onClose();
+		}
+	}
 </script>
 
-<div
-	class="fixed inset-0 z-50 flex items-center justify-center bg-black/40 p-4"
-	role="dialog"
-	aria-modal="true"
-	tabindex="-1"
-	onclick={(e) => {
-		if (e.currentTarget === e.target) onClose();
-	}}
-	onkeydown={(e) => {
-		if (e.key === 'Escape') onClose();
-	}}
->
-	<div
-		class="w-[720px] max-w-full h-[520px] max-h-full rounded-lg border border-[var(--color-border)] bg-[var(--color-surface)] shadow-xl flex flex-col overflow-hidden"
+<Dialog.Root bind:open onOpenChange={handleOpenChange}>
+	<Dialog.Content
+		class="flex h-[520px] max-h-full w-[720px] max-w-full flex-col overflow-hidden p-0 sm:max-w-[720px]"
+		showCloseButton={false}
 	>
-		<header class="flex items-center gap-2 border-b border-[var(--color-border)] px-4 py-3 shrink-0">
+		<Dialog.Header
+			class="flex flex-row items-center gap-2 border-b border-[var(--color-border)] px-4 py-3"
+		>
 			<span class="pv-eyebrow">Environments</span>
-			<span class="ml-auto text-[11.5px] font-mono text-[var(--color-faint)]"
+			<Dialog.Title class="sr-only">Environments</Dialog.Title>
+			<Dialog.Description class="sr-only">Kelola daftar environment.</Dialog.Description>
+			<span class="ml-auto font-mono text-[11.5px] text-[var(--color-faint)]"
 				>{envs.length} env</span
 			>
-			<button class="btn-ghost" onclick={onClose} title="Tutup">×</button>
-		</header>
+			<button class="btn-ghost" onclick={() => handleOpenChange(false)} title="Tutup">×</button>
+		</Dialog.Header>
 
-		<div class="grid flex-1 min-h-0 grid-cols-[200px_1fr]">
+		<div class="grid min-h-0 flex-1 grid-cols-[200px_1fr]">
 			<!-- List sidebar -->
 			<aside
 				class="border-r border-[var(--color-border)] bg-[var(--color-surface-alt)] p-2 overflow-auto space-y-1"
@@ -124,7 +128,7 @@
 					>
 						<span
 							class="h-1.5 w-1.5 rounded-full {e.id === activeId
-								? 'bg-[var(--color-accent)]'
+								? 'bg-[var(--color-brand)]'
 								: 'bg-transparent border border-[var(--color-border)]'}"
 							title={e.id === activeId ? 'Aktif' : ''}
 						></span>
@@ -142,7 +146,7 @@
 						type="text"
 						placeholder="Nama env baru"
 						bind:value={newName}
-						class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+						class="w-full rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 						onkeydown={(e) => {
 							if (e.key === 'Enter') void submitCreate();
 						}}
@@ -169,7 +173,7 @@
 							<input
 								id="rename-input"
 								type="text"
-								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+								class="flex-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[13px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 								bind:value={renameDraft}
 								onblur={submitRename}
 								onkeydown={(e) => {
@@ -212,5 +216,5 @@
 				{/if}
 			</section>
 		</div>
-	</div>
-</div>
+	</Dialog.Content>
+</Dialog.Root>
