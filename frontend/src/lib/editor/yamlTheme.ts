@@ -38,15 +38,15 @@ export const uatronYamlTheme = EditorView.theme(
 		// accent lets syntax color show through while still reading as
 		// "selected".
 		'.cm-selectionBackground': {
-			background: 'color-mix(in srgb, var(--color-accent) 20%, transparent)',
+			background: 'color-mix(in srgb, var(--color-brand) 20%, transparent)',
 		},
 		'.cm-focused .cm-selectionBackground': {
-			background: 'color-mix(in srgb, var(--color-accent) 28%, transparent)',
+			background: 'color-mix(in srgb, var(--color-brand) 28%, transparent)',
 		},
 		'::selection': {
-			background: 'color-mix(in srgb, var(--color-accent) 20%, transparent)',
+			background: 'color-mix(in srgb, var(--color-brand) 20%, transparent)',
 		},
-		'.cm-cursor': { borderLeftColor: 'var(--color-accent)' },
+		'.cm-cursor': { borderLeftColor: 'var(--color-brand)' },
 		// ${namespace.key} chips — see varsHighlight.ts.
 		'.cm-var-token': {
 			background: 'var(--color-accent-bg)',

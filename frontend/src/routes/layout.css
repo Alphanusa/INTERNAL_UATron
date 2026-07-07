@@ -39,12 +39,15 @@ button {
 }
 
 /* Design tokens — plan §11, §15. Aksen biru, permukaan putih. Nanti
-   ditutup dengan [data-theme="dark"] block untuk switch tema. */
+   ditutup dengan [data-theme="dark"] block untuk switch tema.
+   `--color-brand` is the UATron blue. `--color-accent` is deliberately
+   NOT declared here — it's reserved for shadcn's semantic "subtle hover
+   surface" role and mapped in the shadcn token block below. */
 @theme {
 	--font-sans: "IBM Plex Sans", system-ui, sans-serif;
 	--font-mono: "IBM Plex Mono", ui-monospace, monospace;
 
-	--color-accent: #1667D8;
+	--color-brand: #1667D8;
 	--color-accent-deep: #0E4CA8;
 	--color-accent-bg: #E7F0FC;
 
@@ -72,12 +75,92 @@ button {
 	--color-run-bg: #F6EDD8;
 }
 
+/* shadcn semantic tokens — mapped onto UATron brand palette so any
+   component pulled via `npx shadcn-svelte add ...` renders with brand
+   blue as primary, IBM Plex ink as foreground, surface-alt as neutral
+   hover. Two-layer shadcn v4 + Tailwind v4 pattern: raw values live on
+   :root (so a future dark theme can override just this block), and
+   `@theme inline` exposes them as `bg-primary`, `text-muted-foreground`,
+   `border-border`, `ring-ring`, etc. Change the :root values → the
+   whole shadcn surface reflows. */
+:root {
+	--background: #FFFFFF;
+	--foreground: #17202B;
+
+	--card: #FFFFFF;
+	--card-foreground: #17202B;
+
+	--popover: #FFFFFF;
+	--popover-foreground: #17202B;
+
+	/* Brand blue = shadcn --primary. Every `bg-primary` in a generated
+	   component paints UATron blue. */
+	--primary: #1667D8;
+	--primary-foreground: #FFFFFF;
+
+	--secondary: #F7F8FA;
+	--secondary-foreground: #17202B;
+
+	--muted: #F7F8FA;
+	--muted-foreground: #5A636D;
+
+	/* shadcn "accent" = subtle hover surface (menu items, dropdowns,
+	   selected rows). NOT the brand blue — that's --primary. A soft
+	   brand-tinted neutral so hover reads as "brand-tinted" without
+	   shouting. */
+	--accent: #E7F0FC;
+	--accent-foreground: #0E4CA8;
+
+	--destructive: #C24632;
+	--destructive-foreground: #FFFFFF;
+
+	--border: #E4E7EC;
+	--input: #E4E7EC;
+	--ring: #1667D8;
+
+	--radius: 0.5rem;
+}
+
+@theme inline {
+	--color-background: var(--background);
+	--color-foreground: var(--foreground);
+
+	--color-card: var(--card);
+	--color-card-foreground: var(--card-foreground);
+
+	--color-popover: var(--popover);
+	--color-popover-foreground: var(--popover-foreground);
+
+	--color-primary: var(--primary);
+	--color-primary-foreground: var(--primary-foreground);
+
+	--color-secondary: var(--secondary);
+	--color-secondary-foreground: var(--secondary-foreground);
+
+	--color-muted: var(--muted);
+	--color-muted-foreground: var(--muted-foreground);
+
+	--color-accent: var(--accent);
+	--color-accent-foreground: var(--accent-foreground);
+
+	--color-destructive: var(--destructive);
+	--color-destructive-foreground: var(--destructive-foreground);
+
+	--color-input: var(--input);
+	--color-ring: var(--ring);
+
+	--radius-sm: calc(var(--radius) - 4px);
+	--radius-md: calc(var(--radius) - 2px);
+	--radius-lg: var(--radius);
+	--radius-xl: calc(var(--radius) + 4px);
+}
+
 /* Component classes — plan CLAUDE.md §Styling: utilities-first, but
    extract a component with @apply when the same pattern repeats and
    deserves a name (pill, card, label row). One-offs stay inline. */
 @layer components {
 	.pv-eyebrow {
-		@apply text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--color-accent)];
+		@apply text-[10.5px] font-semibold uppercase tracking-[0.14em] text-[var(--color-brand)];
 	}
 	.pv-title {
 		@apply text-[22px] font-semibold text-[var(--color-ink)] leading-tight;
@@ -101,7 +184,7 @@ button {
 		@apply rounded-md border border-[var(--color-border)] border-l-[3px] bg-[var(--color-surface)] p-3.5 transition-colors;
 	}
 	.pv-card:hover {
-		border-left-color: var(--color-accent);
+		border-left-color: var(--color-brand);
 	}
 	.pv-label {
 		@apply text-[10.5px] font-mono font-medium uppercase tracking-[0.12em] text-[var(--color-dim)];
@@ -134,7 +217,7 @@ button {
 	/* Run screen — buttons, verdict chips, progress bar segments. Same
 	   convention: variant classes list every utility in full. */
 	.btn-run {
-		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[10.5px] font-mono uppercase tracking-wider bg-[var(--color-accent)] text-white hover:brightness-110 disabled:opacity-50;
+		@apply inline-flex items-center gap-1 rounded px-2 py-1 text-[10.5px] font-mono uppercase tracking-wider bg-[var(--color-brand)] text-white hover:brightness-110 disabled:opacity-50;
 	}
 	.btn-ghost {
 		@apply inline-flex items-center gap-1 rounded px-2 py-0.5 text-[10.5px] font-mono uppercase tracking-wider border border-[var(--color-border)] bg-[var(--color-surface)] text-[var(--color-dim)] hover:bg-[var(--color-surface-alt)] hover:text-[var(--color-ink)] disabled:opacity-50;
@@ -184,19 +267,19 @@ button {
 		@apply rounded px-1.5 py-0.5 uppercase tracking-wider text-[var(--color-dim)] hover:text-[var(--color-ink)];
 	}
 	.mode-toggle-btn-active {
-		@apply rounded px-1.5 py-0.5 uppercase tracking-wider bg-[var(--color-accent)] text-white;
+		@apply rounded px-1.5 py-0.5 uppercase tracking-wider bg-[var(--color-brand)] text-white;
 	}
 	/* Splitter — drag-handle placed between two panes. Renders as a
 	   4px column (vertical) or row (horizontal); hovering / dragging
 	   tints with accent so the user sees the affordance. */
 	.splitter-v {
-		@apply w-1 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)];
+		@apply w-1 cursor-col-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-brand)];
 	}
 	.splitter-h {
-		@apply h-1 cursor-row-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-accent)];
+		@apply h-1 cursor-row-resize bg-[var(--color-border)] transition-colors hover:bg-[var(--color-brand)];
 	}
 	.splitter-drag {
-		@apply bg-[var(--color-accent)];
+		@apply bg-[var(--color-brand)];
 	}
 
 	/* Vertically-resizable pre container for run output. Uses the
@@ -239,7 +322,7 @@ button {
 		@apply flex items-center gap-2 flex-wrap;
 	}
 	.fe-input {
-		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)];
+		@apply rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono text-[var(--color-ink)] focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)];
 	}
 	/* Field label paired with .fe-input on the same grid row. Matches
 	   input text size (12px) so the row reads as one balanced pair
@@ -254,5 +337,5 @@ button {
    components (yamlTheme, Preview, Run panel) flip cleanly when values
    land. Same key set as light so nothing goes undefined mid-swap. */
 [data-theme="dark"] {
-	/* --color-accent, --color-ink, --color-surface, etc. — TODO */
+	/* --color-brand, --color-ink, --color-surface, etc. — TODO */
 }

@@ -128,7 +128,7 @@
 							class="flex items-center gap-2 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2.5 py-1.5 text-[12.5px]"
 						>
 							<button
-								class="flex-1 text-left truncate hover:text-[var(--color-accent)]"
+								class="flex-1 text-left truncate hover:text-[var(--color-brand)]"
 								onclick={() => onOpen(r.path)}
 								title={r.path}
 							>

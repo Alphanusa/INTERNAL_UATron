@@ -1,5 +1,6 @@
 <script lang="ts">
 	import type { Config, Input } from '$lib/bindings/github.com/alphanusa/uatron';
+	import * as Select from '$lib/components/ui/select/index.js';
 
 	// Right-side inspector for the Run screen. Sensitive keys — declared
 	// in config.global or chain.vars with `sensitive: true` — render
@@ -74,7 +75,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>
@@ -88,14 +89,29 @@
 	<div>
 		<div class="flex items-center gap-2 mb-1">
 			<p class="pv-label">Chain vars</p>
-			<select
-				class="text-[11px] font-mono rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-0.5"
-				bind:value={selectedChain}
+			<Select.Root
+				type="single"
+				value={String(selectedChain)}
+				onValueChange={(v) => (selectedChain = Number(v))}
 			>
-				{#each chainOptions as opt (opt.i)}
-					<option value={opt.i}>{opt.i + 1} · {opt.name}</option>
-				{/each}
-			</select>
+				<Select.Trigger
+					size="sm"
+					class="h-auto rounded border-[var(--color-border)] bg-[var(--color-surface)] px-1 py-0.5 font-mono text-[11px] text-[var(--color-ink)] focus-visible:ring-[var(--color-brand)]"
+				>
+					{@const active = chainOptions.find((o) => o.i === selectedChain)}
+					{active ? `${active.i + 1} · ${active.name}` : ''}
+				</Select.Trigger>
+				<Select.Content>
+					{#each chainOptions as opt (opt.i)}
+						<Select.Item
+							value={String(opt.i)}
+							label={`${opt.i + 1} · ${opt.name}`}
+						>
+							{opt.i + 1} · {opt.name}
+						</Select.Item>
+					{/each}
+				</Select.Content>
+			</Select.Root>
 		</div>
 		{#if !Object.keys(chainVars).length}
 			<p class="text-[11px] text-[var(--color-faint)]">Belum ada vars.</p>
@@ -112,7 +128,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>
@@ -140,7 +156,7 @@
 						>
 						{#if sens}
 							<button
-								class="text-[var(--color-faint)] hover:text-[var(--color-accent)]"
+								class="text-[var(--color-faint)] hover:text-[var(--color-brand)]"
 								onclick={() => toggle(key)}
 								title={revealed[key] ? 'Hide' : 'Reveal'}>👁</button
 							>

@@ -283,7 +283,7 @@
 				bind:value={noteDraft}
 				oninput={scheduleNote}
 				placeholder="Catatan (opsional)"
-				class="w-full mt-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-accent)]"
+				class="w-full mt-1 rounded border border-[var(--color-border)] bg-[var(--color-surface)] px-2 py-1 text-[12px] font-mono focus:outline-none focus:ring-2 focus:ring-[var(--color-brand)]"
 				rows="2"
 			></textarea>
 		{/if}
