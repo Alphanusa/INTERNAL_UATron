@@ -5,10 +5,17 @@
 // @ts-ignore: Unused imports
 import type { Events } from "@wailsio/runtime";
 
+// eslint-disable-next-line @typescript-eslint/ban-ts-comment
+// @ts-ignore: Unused imports
+import type * as main$0 from "../../../../alphanusa/uatron/models.js";
+
 declare module "@wailsio/runtime" {
     namespace Events {
         interface CustomEvents {
-            "time": string;
+            "env:changed": main$0.EnvView;
+            "run:log": main$0.LogEvent;
+            "uat:changed": string;
+            "ui:menu": string;
         }
     }
 }
